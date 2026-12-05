@@ -408,7 +408,7 @@ extension KeyboardViewController: KeyboardViewDelegate {
 
 extension KeyboardViewController {
     /// Адрес приложения-контейнера: схема прописана в Keyboard/Info.plist.
-    private static let settingsURL = URL(string: "net.sit30.keyboard://settings")!
+    private static let settingsURL = URL(string: "net.sit30.keytnos://settings")!
 
     /// «Настройки» в меню глобуса открывают приложение Keytnos. UIApplication.shared расширению
     /// недоступен, поэтому приложение берётся из цепочки ответчиков: так советует Apple (DTS на форуме

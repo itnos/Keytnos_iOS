@@ -46,7 +46,7 @@ final class SwipeService {
     private(set) var state: State = .loading
     var onStateChange: ((State) -> Void)?
 
-    private let queue = DispatchQueue(label: "net.sit30.keyboard.swipe", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "net.sit30.keytnos.swipe", qos: .userInteractive)
     private var recognizer: SwipeRecognizer?        // только на queue
     private var language: KeyboardLanguage?         // язык словаря движка, только на queue
     private var keyPositions: [Character: SIMD2<Float>] = [:]  // центры клавиш в ширинах клавиши, только на queue
@@ -56,7 +56,7 @@ final class SwipeService {
     private var personalWords: [String: [String: PersonalWord]] = [:]
     /// Номер последнего запроса подсказок к набранному слову: устаревшие запросы в очереди пропускаются.
     private let latestTyping = OSAllocatedUnfairLock(initialState: 0)
-    private let log = Logger(subsystem: "net.sit30.keyboard", category: "swipe")
+    private let log = Logger(subsystem: "net.sit30.keytnos", category: "swipe")
 
     static let modelName = "honorable_sturgeon"
     static let topK = 5

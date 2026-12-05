@@ -8,7 +8,7 @@ import Foundation
 ///
 /// Лежит в настройках самой клавиатуры (как язык), полный доступ не нужен; видна в самой панели.
 /// С полным доступом копия истории лежит и в общей папке (`emoji`): оттуда её выгружает приложение
-/// («Перенос данных»), а загрузку из файла приложение кладёт рядом (`emoji.import`), см. syncShared.
+/// («Перенос и очистка данных»), а загрузку из файла и очистку приложение кладёт рядом (`emoji.import`), см. syncShared.
 final class EmojiHistory {
     /// Сколько смайликов в разделе истории: шесть столбцов по пять.
     static let shown = 30
@@ -49,7 +49,8 @@ final class EmojiHistory {
         if let text = UserWordsFiles.read(UserWordsFiles.emojiImport(folder)) {
             let incoming = EmojiHistoryFile(text: text)
             if incoming.importTime > defaults.double(forKey: Self.importKey) {
-                var file = snapshot
+                // после очистки в приложении история заменяется загрузкой (пустой - просто очищается)
+                var file = incoming.replaces ? EmojiHistoryFile() : snapshot
                 file.merge(incoming)
                 items = file.items.mapValues { ($0.count, $0.time) }
                 trim(keeping: nil, now: Date().timeIntervalSinceReferenceDate)
@@ -78,10 +79,13 @@ final class EmojiHistory {
         return file
     }
 
-    /// Копия для приложения. Без полного доступа запись не проходит - это нормально.
+    /// Копия для приложения, с временем последней внесённой загрузки: по нему приложение видит, внесена ли его
+    /// загрузка. Без полного доступа запись не проходит - это нормально.
     private func writeShared() {
         guard let folder = UserWordsFiles.sharedFolder else { return }
-        try? UserWordsFiles.write(snapshot.text, to: UserWordsFiles.emoji(folder))
+        var file = snapshot
+        file.importTime = defaults.double(forKey: Self.importKey)
+        try? UserWordsFiles.write(file.text, to: UserWordsFiles.emoji(folder))
     }
 
     /// Самые частые смайлики, первым - самый частый; при равном счёте - выбранный позже.

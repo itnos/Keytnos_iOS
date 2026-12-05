@@ -33,9 +33,9 @@ enum LearnResult {
 /// читает при каждом открытии клавиатуры.
 /// Устройство файлов - Shared/UserWords.swift. Всё состояние живёт на своей очереди: главный поток файлов не ждёт.
 final class PersonalDictionary {
-    private let queue = DispatchQueue(label: "net.sit30.keyboard.userwords", qos: .utility)
+    private let queue = DispatchQueue(label: "net.sit30.keytnos.userwords", qos: .utility)
     private let swipeService: SwipeService
-    private let log = Logger(subsystem: "net.sit30.keyboard", category: "userwords")
+    private let log = Logger(subsystem: "net.sit30.keytnos", category: "userwords")
 
     private struct State {
         var base = UserWordList()          // база из общей папки, как прочитана
@@ -219,12 +219,12 @@ final class PersonalDictionary {
         if fullAccess, pending { persist() }
     }
 
-    /// База + ещё не внесённая загрузка из файла + правки приложения + отложенные правки клавиатуры. Правки приложения
-    /// применяются и к отложенным: удалённое в приложении после употребления не возвращается при слиянии.
+    /// База + ещё не внесённая загрузка из файла и правки приложения (по порядку времени) + отложенные правки
+    /// клавиатуры. Правки приложения применяются и к отложенным: удалённое в приложении после употребления
+    /// не возвращается при слиянии.
     private static func combine(_ state: State) -> UserWordList {
         var base = state.base
-        if state.imported.appliedImport > base.appliedImport { base.mergeImported(state.imported) }
-        base.apply(state.edits, addsWords: true)
+        base.applyPending(import: state.imported, edits: state.edits)
         var delta = state.delta
         delta.apply(state.edits, addsWords: false)
         base.merge(delta)
@@ -246,11 +246,7 @@ final class PersonalDictionary {
                 let url = UserWordsFiles.words(shared, language)
                 // базу могла записать клавиатура в другом приложении: берём свежую
                 var base = UserWordsFiles.read(url).map(UserWordList.init(text:)) ?? state.base
-                if state.imported.appliedImport > base.appliedImport {
-                    base.mergeImported(state.imported)
-                    base.appliedImport = state.imported.appliedImport
-                }
-                base.apply(state.edits, addsWords: true)
+                base.applyPending(import: state.imported, edits: state.edits)
                 var delta = state.delta
                 delta.apply(state.edits, addsWords: false)
                 base.merge(delta)

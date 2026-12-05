@@ -51,8 +51,8 @@ final class VoiceEngine {
         case finish(restart: KeyboardLanguage?, done: (() -> Void)?)
     }
 
-    private let queue = DispatchQueue(label: "net.sit30.keyboard.voice", qos: .userInitiated)
-    private let log = Logger(subsystem: "net.sit30.keyboard", category: "voice")
+    private let queue = DispatchQueue(label: "net.sit30.keytnos.voice", qos: .userInitiated)
+    private let log = Logger(subsystem: "net.sit30.keytnos", category: "voice")
     // дальше - только на queue
     private var state: ModelState = .unloaded
     private var models: OpaquePointer?

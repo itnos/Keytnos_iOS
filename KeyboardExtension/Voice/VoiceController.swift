@@ -38,7 +38,7 @@ final class VoiceController: NSObject {
     private weak var bar: UIView?
     private weak var rootView: UIView?
     private var displayLink: CADisplayLink?
-    private let log = Logger(subsystem: "net.sit30.keyboard", category: "voice")
+    private let log = Logger(subsystem: "net.sit30.keytnos", category: "voice")
 
     private(set) var phase: Phase = .idle
     private var ptt = false

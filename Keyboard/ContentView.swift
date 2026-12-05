@@ -2,11 +2,29 @@ import SwiftUI
 import UIKit
 
 struct ContentView: View {
+    /// Экраны, на которые ведёт главный.
+    private enum Page: Hashable {
+        case voice, ownWords, personalization, backup, about
+    }
+
     @State private var text = ""
     @FocusState private var editing: Bool
+    @State private var path: [Page] = []
+
+    /// Перед переходом на другой экран клавиатура убирается. Иначе при возврате iOS открывает её снова,
+    /// а список не получает отступ под неё: низ списка остаётся под клавиатурой и не прокручивается.
+    private var navigationPath: Binding<[Page]> {
+        Binding(get: { path }, set: { newPath in
+            if newPath.count > path.count {
+                editing = false
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            }
+            path = newPath
+        })
+    }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: navigationPath) {
             Form {
                 Section {
                     Text("1. Откройте **Настройки → Основные → Клавиатура → Клавиатуры → Новая клавиатура** и в разделе «Сторонние клавиатуры» выберите **Keytnos**.")
@@ -38,29 +56,40 @@ struct ContentView: View {
                 }
 
                 Section {
-                    NavigationLink("Голос") { VoiceSettingsView() }
+                    NavigationLink("Голос", value: Page.voice)
                 } footer: {
                     Text("Речь распознаётся прямо на телефоне движком tinyasr, текст появляется сразу и правится по ходу.")
                 }
 
                 Section {
-                    NavigationLink("Мои слова") { OwnWordsView() }
-                    NavigationLink("Персонализация") { PersonalizationView() }
+                    NavigationLink("Мои слова", value: Page.ownWords)
+                    NavigationLink("Персонализация", value: Page.personalization)
                 } footer: {
                     Text("«Мои слова» - то, что вы добавили сами: фамилии, названия, email; они подставляются первыми. «Персонализация» - слова, которые клавиатура собрала из вашего набора; частые поднимаются в подсказках и свайпе.")
                 }
 
                 Section {
-                    NavigationLink("Перенос данных") { BackupView() }
+                    NavigationLink("Перенос и очистка данных", value: Page.backup)
                 } footer: {
-                    Text("Выгрузить слова, историю смайликов и настройки в файл и загрузить их обратно, например на другом телефоне.")
+                    Text("Выгрузить слова, историю смайликов и настройки в файл и загрузить их обратно, например на другом телефоне, или очистить.")
                 }
 
                 Section {
-                    NavigationLink("О программе") { AboutView() }
+                    NavigationLink("О программе", value: Page.about)
                 }
             }
+            // Клавиатуру можно убрать, потянув список вниз.
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Keytnos")
+            .navigationDestination(for: Page.self) { page in
+                switch page {
+                case .voice: VoiceSettingsView()
+                case .ownWords: OwnWordsView()
+                case .personalization: PersonalizationView()
+                case .backup: BackupView()
+                case .about: AboutView()
+                }
+            }
         }
     }
 }

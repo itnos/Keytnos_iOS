@@ -12,7 +12,7 @@ import Foundation
 /// названия, email; они подставляются первыми и не забываются сами. «Выученные» - всё, что клавиатура собрала
 /// сама: личная словарная база, поднимает частые слова человека.
 ///
-/// Где лежит. Общая папка клавиатуры и приложения (App Group `group.net.sit30.keyboard`). Писать туда
+/// Где лежит. Общая папка клавиатуры и приложения (App Group `group.net.sit30.keytnos`). Писать туда
 /// клавиатура может только с полным доступом: без него iOS даёт ей общую папку лишь читать. Тогда
 /// выученное копится в собственной папке клавиатуры (отложенные правки) и переезжает в общую базу,
 /// как только доступ включат.
@@ -21,14 +21,16 @@ import Foundation
 /// - `ru.words`, `en.words` - база; пишет только клавиатура;
 /// - `ru.edits`, `en.edits` - правки человека в приложении (добавить, удалить, очистить); пишет только
 ///   приложение, клавиатура вносит их в базу при следующем открытии и отмечает в базе, до какого времени внесла;
+///   загрузку из файла и правки клавиатура вносит по порядку времени (UserWordList.applyPending);
 /// - `settings` - выключатель «Учиться на моих словах»; пишет только приложение;
-/// - `ru.import`, `en.import`, `emoji.import` - загрузка из файла («Перенос данных», Shared/UserDataBackup.swift);
-///   пишет только приложение, клавиатура вносит её при следующем открытии и отмечает, до какого времени внесла
-///   (у слов - строка import в базе, у смайликов - в настройках клавиатуры);
+/// - `ru.import`, `en.import`, `emoji.import` - загрузка из файла («Перенос и очистка данных»,
+///   Shared/UserDataBackup.swift); пишет только приложение, клавиатура вносит её при следующем открытии и отмечает,
+///   до какого времени внесла (у слов - строка import в базе, у смайликов - в копии `emoji`); очистка истории
+///   смайликов - такая же загрузка с пометкой «заменить»;
 /// - `emoji` - копия истории смайликов для выгрузки в файл; пишет только клавиатура (нужен полный доступ).
 /// Файлы пишутся целиком через переименование: читатель не видит половину файла.
 enum UserWords {
-    static let appGroup = "group.net.sit30.keyboard"
+    static let appGroup = "group.net.sit30.keytnos"
     static let languages = ["ru", "en"]
 
     /// Счётчик слова уменьшается вдвое за это время без употребления: база идёт за привычками человека.
@@ -166,6 +168,20 @@ struct UserWordList: Equatable {
             b.forgotten = 0
             words[key] = b
         }
+    }
+
+    /// Внести загрузку из файла (если её ещё не вносили) и правки приложения по порядку времени: правки, сделанные
+    /// до загрузки, вносятся раньше неё, остальные - после. Так «очистил, потом загрузил» оставляет загруженное,
+    /// а «загрузил, потом удалил» удаляет. Внесённая загрузка отмечается в appliedImport.
+    mutating func applyPending(import imported: UserWordList?, edits: [UserWordEdit], addsWords: Bool = true) {
+        guard let imported, imported.appliedImport > appliedImport else {
+            apply(edits, addsWords: addsWords)
+            return
+        }
+        apply(edits.filter { $0.time < imported.appliedImport }, addsWords: addsWords)
+        mergeImported(imported)
+        appliedImport = imported.appliedImport
+        apply(edits.filter { $0.time >= imported.appliedImport }, addsWords: addsWords)
     }
 
     /// Забыть слово. В отложенных правках остаётся отметка: при слиянии с базой слово уйдёт и оттуда.
@@ -337,5 +353,29 @@ enum UserWordsFiles {
 
     static func writeLearning(_ on: Bool, _ folder: URL) throws {
         try write("#KBSETTINGS 1\nlearning\t\(on ? 1 : 0)\n", to: settings(folder))
+    }
+
+    /// Ещё не внесённые клавиатурой правки приложения и загрузка из файла для базы одного языка.
+    static func pending(_ folder: URL, _ language: String) -> (base: UserWordList, edits: [UserWordEdit], imported: UserWordList?) {
+        let base = read(words(folder, language)).map(UserWordList.init(text:)) ?? UserWordList()
+        let edits = (read(edits(folder, language)).map(UserWordEdit.parse) ?? []).filter { $0.time > base.appliedEdits }
+        let imported = read(importFile(folder, language)).map(UserWordList.init(text:))
+        return (base, edits, imported.flatMap { $0.appliedImport > base.appliedImport ? $0 : nil })
+    }
+
+    /// Дописать правки человека в файл правок языка. Время у каждой правки строго больше прежних (клавиатура вносит
+    /// только правки новее уже внесённых) и не меньше времени ещё не внесённой загрузки: правка после загрузки
+    /// вносится после неё. Внесённые клавиатурой правки из файла убираются. Возвращает правки, что теперь в файле.
+    @discardableResult
+    static func appendEdits(_ new: [(kind: UserWordEdit.Kind, word: String)], language: String, folder: URL) throws -> [UserWordEdit] {
+        let (base, pendingEdits, imported) = pending(folder, language)
+        var list = pendingEdits
+        var time = max(UserWords.now, base.appliedEdits + 1, (list.map(\.time).max() ?? 0) + 1, imported?.appliedImport ?? 0)
+        for edit in new {
+            list.append(UserWordEdit(kind: edit.kind, word: edit.word, time: time))
+            time += 1
+        }
+        try write(UserWordEdit.text(list), to: edits(folder, language))
+        return list
     }
 }

@@ -52,7 +52,7 @@ open Keyboard.xcodeproj
 
 `fetch.sh` собирает tinyasr для iPhone и симулятора из копии исходников [itnos/tinyasr](https://github.com/itnos/tinyasr), это минут шесть, в основном загрузка. ExecuTorch Xcode скачает сам через Swift Package Manager, словари соберутся при сборке клавиатуры (`tools/build_dictionary.py`, нужен системный Python 3).
 
-Чтобы поставить клавиатуру на свой телефон, укажите в Xcode свою команду разработчика у целей `Keyboard` и `KeyboardExtension` и замените идентификаторы на свои: `net.sit30.keyboard` и `net.sit30.keyboard.swipe` в настройках целей, группу `group.net.sit30.keyboard` в `Config/*.entitlements` и в `Shared/UserWords.swift`.
+Чтобы поставить клавиатуру на свой телефон, укажите в Xcode свою команду разработчика у целей `Keyboard` и `KeyboardExtension` и замените идентификаторы на свои: `net.sit30.keytnos` и `net.sit30.keytnos.keyboard` в настройках целей, группу `group.net.sit30.keytnos` в `Config/*.entitlements` и в `Shared/UserWords.swift`.
 
 ## Как устроено
 

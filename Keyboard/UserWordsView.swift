@@ -237,23 +237,15 @@ final class UserWordsModel: ObservableObject {
 
     // MARK: - Файлы
 
-    /// Дописать правки в файл правок языка. Время у каждой правки строго больше прежних:
-    /// клавиатура вносит только правки новее уже внесённых.
+    /// Дописать правки в файл правок языка (UserWordsFiles.appendEdits).
     private func write(_ kinds: [UserWordEdit.Kind], words: [String], language: String) {
         guard let folder else {
             error = "Общая папка недоступна: правка не сохранится."
             return
         }
-        let applied = lists[language]?.appliedEdits ?? 0
-        var list = (edits[language] ?? []).filter { $0.time > applied }  // внесённые клавиатурой больше не нужны
-        var time = max(UserWords.now, applied + 1, (list.map(\.time).max() ?? 0) + 1)
-        for (kind, word) in zip(kinds, words) {
-            list.append(UserWordEdit(kind: kind, word: word, time: time))
-            time += 1
-        }
         do {
-            try UserWordsFiles.write(UserWordEdit.text(list), to: UserWordsFiles.edits(folder, language))
-            edits[language] = list
+            edits[language] = try UserWordsFiles.appendEdits(zip(kinds, words).map { (kind: $0, word: $1) },
+                                                             language: language, folder: folder)
             dates = currentDates()
             rebuild()
         } catch {
@@ -290,8 +282,7 @@ final class UserWordsModel: ObservableObject {
         var own: [Row] = []
         for language in UserWords.languages {
             var list = lists[language] ?? UserWordList()
-            if let imported = imports[language], imported.appliedImport > list.appliedImport { list.mergeImported(imported) }
-            list.apply(edits[language] ?? [], addsWords: true)
+            list.applyPending(import: imports[language], edits: edits[language] ?? [])
             for (key, word) in list.words where word.isOwn {
                 own.append(Row(key: key, language: language, surface: word.surface, details: Self.details(word)))
             }

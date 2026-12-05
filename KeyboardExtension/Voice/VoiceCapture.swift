@@ -29,7 +29,7 @@ final class VoiceCapture: NSObject {
     private var isReady = false
     private var wantsCapture = false
     private var heartbeat: Timer?
-    private let log = Logger(subsystem: "net.sit30.keyboard", category: "voice")
+    private let log = Logger(subsystem: "net.sit30.keytnos", category: "voice")
     private static let baseURL = URL(string: "https://keyboard.itnos.invalid/")  // https: getUserMedia только в безопасном контексте
 
     override init() {

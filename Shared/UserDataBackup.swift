@@ -1,6 +1,6 @@
 import Foundation
 
-/// Файл «Переноса данных» (приложение → «Перенос данных»): всё, что накопилось в клавиатуре, или его часть -
+/// Файл «Переноса данных» (приложение → «Перенос и очистка данных»): всё, что накопилось в клавиатуре, или его часть -
 /// свои слова, выученные слова, история смайликов, настройки. JSON, чтобы файл можно было прочитать глазами.
 /// Время слов и смайликов - секунды от 1 января 2001 (Date.timeIntervalSinceReferenceDate), счёт - на это время.
 ///
@@ -98,8 +98,9 @@ struct UserDataBackup: Codable, Equatable {
 }
 
 /// История смайликов в общей папке: копия для выгрузки (`emoji`, пишет клавиатура) и загрузка из файла
-/// (`emoji.import`, пишет приложение). #KBEMOJI 1, строка import - время загрузки (только у загрузки),
-/// затем по смайлику: e, смайлик, счёт, время. Поля через табуляцию.
+/// (`emoji.import`, пишет приложение). #KBEMOJI 1; строка import - у загрузки время загрузки, у копии время
+/// последней внесённой загрузки; строка replace - только у загрузки: историю клавиатуры заменить ею, а не слить
+/// (очистка - пустая замена); затем по смайлику: e, смайлик, счёт, время. Поля через табуляцию.
 struct EmojiHistoryFile: Equatable {
     struct Item: Equatable {
         var count: Double
@@ -108,6 +109,8 @@ struct EmojiHistoryFile: Equatable {
 
     var items: [String: Item] = [:]
     var importTime: TimeInterval = 0
+    /// Загрузка заменяет историю клавиатуры (после очистки), а не сливается с ней.
+    var replaces = false
 
     init() {}
 
@@ -117,6 +120,8 @@ struct EmojiHistoryFile: Equatable {
             switch f.first {
             case "import":
                 importTime = f.count > 1 ? TimeInterval(f[1]) ?? 0 : 0
+            case "replace":
+                replaces = f.count > 1 && f[1] == "1"
             case "e":
                 guard f.count >= 4, !f[1].isEmpty, let count = Double(f[2]), let time = TimeInterval(f[3]) else { continue }
                 items[f[1]] = Item(count: count, time: time)
@@ -129,6 +134,7 @@ struct EmojiHistoryFile: Equatable {
     var text: String {
         var out = "#KBEMOJI 1\n"
         if importTime > 0 { out += "import\t\(Int(importTime))\n" }
+        if replaces { out += "replace\t1\n" }
         for emoji in items.keys.sorted() {
             guard let item = items[emoji] else { continue }
             out += "e\t\(emoji)\t\(String(format: "%.3f", item.count))\t\(Int(item.time))\n"

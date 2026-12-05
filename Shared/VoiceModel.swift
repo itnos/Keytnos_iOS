@@ -184,8 +184,8 @@ final class VoiceModelDownloader: NSObject, URLSessionDataDelegate {
     /// Только на главном потоке.
     private(set) var isRunning = false
 
-    private let work = DispatchQueue(label: "net.sit30.keyboard.voice-model", qos: .userInitiated)
-    private let log = Logger(subsystem: "net.sit30.keyboard", category: "voice")
+    private let work = DispatchQueue(label: "net.sit30.keytnos.voice-model", qos: .userInitiated)
+    private let log = Logger(subsystem: "net.sit30.keytnos", category: "voice")
     // дальше - только на work
     private var session: URLSession?
     private var task: URLSessionDataTask?

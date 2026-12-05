@@ -475,7 +475,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = net.sit30.keyboard;
+				PRODUCT_BUNDLE_IDENTIFIER = net.sit30.keytnos;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
@@ -503,7 +503,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = net.sit30.keyboard;
+				PRODUCT_BUNDLE_IDENTIFIER = net.sit30.keytnos;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
@@ -546,7 +546,7 @@
 					"$(BUILT_PRODUCTS_DIR)/libkernels_optimized_$(ET_PLATFORM).a",
 					"$(SRCROOT)/ThirdParty/TinyASR/lib/$(PLATFORM_NAME)/libtinyasr.a",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = net.sit30.keyboard.swipe;
+				PRODUCT_BUNDLE_IDENTIFIER = net.sit30.keytnos.keyboard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -593,7 +593,7 @@
 					"$(BUILT_PRODUCTS_DIR)/libkernels_optimized_$(ET_PLATFORM).a",
 					"$(SRCROOT)/ThirdParty/TinyASR/lib/$(PLATFORM_NAME)/libtinyasr.a",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = net.sit30.keyboard.swipe;
+				PRODUCT_BUNDLE_IDENTIFIER = net.sit30.keytnos.keyboard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;

@@ -4,14 +4,14 @@ import os
 
 /// Замеры: задержка от отпускания пальца до слова в поле,
 /// первый жест после открытия, серия подряд, редкие долгие паузы, память расширения.
-/// Каждый жест пишется в журнал (Logger, подсистема net.sit30.keyboard, категория swipe):
+/// Каждый жест пишется в журнал (Logger, подсистема net.sit30.keytnos, категория swipe):
 /// смотреть в Console.app на Mac с подключённым iPhone или `log stream` для симулятора.
 /// Слова попадают в журнал только в отладочной сборке и как приватные данные.
 final class SwipeStats {
     /// Задержка больше этой считается долгой паузой.
     static let longPauseMs = 100.0
 
-    private let log = Logger(subsystem: "net.sit30.keyboard", category: "swipe")
+    private let log = Logger(subsystem: "net.sit30.keytnos", category: "swipe")
     private var latencies: [Double] = []
     private var firstLatency: Double?
     private(set) var longPauses = 0
@@ -61,10 +61,10 @@ final class SwipeStats {
 /// Отладочный счётчик старта свайпа: спасённые свайпы (начались не с буквы и состоялись),
 /// потерянные (палец пошёл по буквам, а свайп не начался) с последней причиной, нажатия, при которых палец
 /// уехал на соседнюю букву, и самая долгая задержка касания у краёв экрана и в середине.
-/// Пишет в журнал (подсистема net.sit30.keyboard, категория swipe-start) и отдаёт строку для отладочной
+/// Пишет в журнал (подсистема net.sit30.keytnos, категория swipe-start) и отдаёт строку для отладочной
 /// подписи слева в строке подсказок.
 final class SwipeStartStats {
-    private let log = Logger(subsystem: "net.sit30.keyboard", category: "swipe-start")
+    private let log = Logger(subsystem: "net.sit30.keytnos", category: "swipe-start")
     private var saved = 0
     private var lost = 0
     private var lastLoss = ""
