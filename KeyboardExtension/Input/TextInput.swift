@@ -535,13 +535,19 @@ final class TextInput {
         return shouldCapitalize(before: String(text.dropLast(word.count)))
     }
 
+    /// Строка после свайпа: слово в середине, по бокам варианты в его регистре (с заглавной в начале
+    /// предложения, все заглавные при Caps Lock), без повторов и без самого слова.
     private func publishSuggestions() {
         guard let word = swiped else {
             onSuggestionsChange?([])
             return
         }
-        let currentBase = word.options.first { cased($0, capitalized: word.capitalized, allCaps: word.allCaps) == word.text }
-        let alternatives = word.options.filter { $0 != currentBase }.map { Suggestion(text: $0) }
+        var alternatives: [Suggestion] = []
+        var seen: Set<String> = [word.text]
+        for option in word.options {
+            let text = cased(option, capitalized: word.capitalized, allCaps: word.allCaps)
+            if seen.insert(text).inserted { alternatives.append(Suggestion(text: text)) }
+        }
         onSuggestionsChange?([alternatives.first, Suggestion(text: word.text, isCurrent: true), alternatives.dropFirst().first])
     }
 
@@ -665,13 +671,15 @@ final class TextInput {
         let capitalized = !allCaps && (text.first?.isUppercase ?? false)
         var list: [String] = []
         for option in options {
-            let variant = Self.keepsCase(option) ? option : cased(option, capitalized: capitalized, allCaps: allCaps)
+            let variant = cased(option, capitalized: capitalized, allCaps: allCaps)
             if !list.contains(variant) { list.append(variant) }
         }
         return list
     }
 
+    /// Слово в регистре: все заглавные или первая заглавная. email и подобное - как записано.
     private func cased(_ word: String, capitalized: Bool, allCaps: Bool) -> String {
+        if Self.keepsCase(word) { return word }
         if allCaps { return word.uppercased() }
         if capitalized, let first = word.first { return first.uppercased() + word.dropFirst() }
         return word
