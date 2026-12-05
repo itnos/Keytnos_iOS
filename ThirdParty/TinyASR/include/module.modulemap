@@ -1,0 +1,5 @@
+// Модуль для Swift: import CTinyASR (KeyboardExtension/Voice/VoiceEngine.swift). Пишет ThirdParty/TinyASR/fetch.sh.
+module CTinyASR {
+    header "tinyasr.h"
+    export *
+}

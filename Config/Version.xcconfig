@@ -1,0 +1,14 @@
+// Единая точка правки версий для всех таргетов (Keyboard, KeyboardExtension).
+// Подключается на уровне Project как baseConfigurationReference -
+// значения наследуются всеми таргетами автоматически.
+//
+// Меняй версию ТОЛЬКО здесь. В Xcode UI (вкладка General → Version/Build)
+// поле будет показано как "наследованное" - НЕ редактируй его в UI,
+// иначе значение запишется в pbxproj таргета и перекроет xcconfig.
+// У расширения версия обязана совпадать с версией приложения, иначе App Store не примет сборку.
+
+// Версия для пользователя (CFBundleShortVersionString).
+MARKETING_VERSION = 0.1.0
+
+// Номер сборки (CFBundleVersion). Растёт при каждой сборке в TestFlight/App Store.
+CURRENT_PROJECT_VERSION = 1

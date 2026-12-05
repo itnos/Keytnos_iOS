@@ -1,0 +1,5 @@
+/* Название на экране «Домой» и в списке клавиатур: Keytnos (Key + Itnos), одно на всех языках. */
+"CFBundleDisplayName" = "Keytnos";
+
+/* Вопрос о микрофоне: его задаёт приложение (раздел «Голос»), пользуется им клавиатура. */
+"NSMicrophoneUsageDescription" = "Voice input in the keyboard: speech is recognized on the phone and is not sent anywhere.";

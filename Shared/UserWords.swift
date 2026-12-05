@@ -1,0 +1,309 @@
+import Foundation
+
+/// Личная база слов: слова, которые человек набирает сам,
+/// со счётчиком употреблений. Клавиатура учит базу и поднимает эти слова в подсказках и свайпе,
+/// приложение показывает список и даёт добавлять и удалять слова. Файл общий для обеих целей.
+///
+/// В базу попадают только правильные слова: сами учатся слова из общего словаря
+/// клавиатуры, в его написании; новое слово (имя, сленг) - только когда человек сам его добавил: в строке
+/// подсказок («+ … в мои слова») или в приложении. Опечатка после пробела в базу не попадает.
+///
+/// Два списка: «Мои слова» - добавленные человеком (`UserWord.isOwn`): фамилии,
+/// названия, email; они подставляются первыми и не забываются сами. «Выученные» - всё, что клавиатура собрала
+/// сама: личная словарная база, поднимает частые слова человека.
+///
+/// Где лежит. Общая папка клавиатуры и приложения (App Group `group.net.sit30.keyboard`). Писать туда
+/// клавиатура может только с полным доступом: без него iOS даёт ей общую папку лишь читать. Тогда
+/// выученное копится в собственной папке клавиатуры (отложенные правки) и переезжает в общую базу,
+/// как только доступ включат.
+///
+/// Кто что пишет. У каждого файла один писатель, поэтому блокировки не нужны:
+/// - `ru.words`, `en.words` - база; пишет только клавиатура;
+/// - `ru.edits`, `en.edits` - правки человека в приложении (добавить, удалить, очистить); пишет только
+///   приложение, клавиатура вносит их в базу при следующем открытии и отмечает в базе, до какого времени внесла;
+/// - `settings` - выключатель «Учиться на моих словах»; пишет только приложение.
+/// Файлы пишутся целиком через переименование: читатель не видит половину файла.
+enum UserWords {
+    static let appGroup = "group.net.sit30.keyboard"
+    static let languages = ["ru", "en"]
+
+    /// Счётчик слова уменьшается вдвое за это время без употребления: база идёт за привычками человека.
+    static let halfLife: TimeInterval = 30 * 24 * 3600
+    /// Выученных слов в базе одного языка; лишние - самые редкие (свои слова не вытесняются).
+    static let capacity = 10_000
+    /// Счётчик ниже этого - слово забыто (одно употребление - примерно через четыре месяца).
+    static let forgetBelow = 0.05
+
+    /// Частота 0..255 в шкале словаря AOSP по счётчику: 100 + 40·log2(1 + счётчик).
+    /// Один раз - 140 (выше книжных «приводит» 139 и «привело» 138), три раза - 180, пятнадцать - 255.
+    /// Свои слова (добавленные человеком) - всегда 255: они первые и в свайпе.
+    static func frequency(count: Double, own: Bool) -> Int {
+        if own { return 255 }
+        return min(255, Int((100 + 40 * log2(1 + max(count, 0))).rounded()))
+    }
+
+    /// Запись для «Моих слов» (добавляет человек): фамилия, название, email. Без пробелов, от 2 до 64 знаков,
+    /// хотя бы одна буква; кроме букв и цифр можно @ . _ - + ' ’ &. Буквы - только русские или только латинские
+    /// (UserWords.language), иначе запись не на чем набрать.
+    static func isEntry(_ text: String) -> Bool {
+        guard (2...64).contains(text.count), text.contains(where: \.isLetter), language(of: text) != nil else { return false }
+        return text.allSatisfy { $0.isLetter || $0.isNumber || "@._-+'’&".contains($0) }
+    }
+
+    /// Слово для базы: буквы, внутри слова дефис или апостроф («кто-то», «don't»), от 2 до 48 знаков.
+    static func isWord(_ text: String) -> Bool {
+        guard (2...48).contains(text.count), text.first?.isLetter == true, text.last?.isLetter == true else { return false }
+        return text.allSatisfy { $0.isLetter || $0 == "-" || $0 == "'" || $0 == "’" }
+    }
+
+    /// Первая буква строчная: заглавная была только из-за начала предложения («Привет» → «привет»).
+    /// Слово целиком заглавными («ООО») не трогается.
+    static func lowercasedFirst(_ text: String) -> String {
+        guard let first = text.first, text.dropFirst().contains(where: { $0.isLowercase }) || text.count == 1 else { return text }
+        return first.lowercased() + text.dropFirst()
+    }
+
+    /// Язык слова по буквам: «ru» - все буквы русские, «en» - все латинские (с надстрочными знаками: café),
+    /// nil - смесь или другие буквы (такое слово на раскладках клавиатуры не набрать).
+    static func language(of text: String) -> String? {
+        let letters = text.lowercased().filter(\.isLetter)
+        guard !letters.isEmpty else { return nil }
+        if letters.allSatisfy({ russianLetters.contains($0) }) { return "ru" }
+        let latin = letters.allSatisfy { c in
+            String(c).folding(options: .diacriticInsensitive, locale: nil).allSatisfy { ("a"..."z").contains($0) }
+        }
+        return latin ? "en" : nil
+    }
+
+    private static let russianLetters = Set("абвгдеёжзийклмнопрстуфхцчшщъыьэюя")
+
+    /// Сейчас, в целых секундах: в файлах время хранится целым, и сравнения совпадают после чтения.
+    static var now: TimeInterval { Date().timeIntervalSinceReferenceDate.rounded(.down) }
+}
+
+/// Слово базы.
+struct UserWord: Equatable {
+    /// Написание: строчными, если заглавная была только из-за начала предложения.
+    var surface: String
+    /// Употреблений на момент time, с затуханием (UserWords.halfLife).
+    var count: Double
+    /// Последнее употребление или правка, секунды от 1 января 2001 (Date.timeIntervalSinceReferenceDate).
+    var time: TimeInterval
+    /// Добавлено человеком в приложении.
+    var manual = false
+    /// Новое слово (его нет в общем словаре), которое человек добавил из строки подсказок клавиатуры.
+    var confirmed = false
+    /// Только в отложенных правках клавиатуры: человек велел забыть слово в это время;
+    /// всё, что было в базе раньше, отбрасывается.
+    var forgotten: TimeInterval = 0
+
+    func count(at now: TimeInterval) -> Double {
+        guard now > time else { return count }
+        return count * pow(0.5, (now - time) / UserWords.halfLife)
+    }
+
+    /// Своё слово - из «Моих слов» (добавлено в приложении или в клавиатуре): подставляется первым, не забывается само.
+    var isOwn: Bool { manual || confirmed }
+
+    func frequency(at now: TimeInterval) -> Int {
+        UserWords.frequency(count: count(at: now), own: isOwn)
+    }
+}
+
+/// Правка человека в приложении.
+struct UserWordEdit: Equatable {
+    enum Kind: String {
+        case add, remove, clear
+    }
+    let kind: Kind
+    /// Слово как написано (у clear - пусто).
+    let word: String
+    let time: TimeInterval
+}
+
+/// База одного языка: слова по ключу (слово строчными).
+struct UserWordList: Equatable {
+    var words: [String: UserWord] = [:]
+    /// Правки приложения до этого времени уже внесены в базу.
+    var appliedEdits: TimeInterval = 0
+    /// Когда клавиатура записала базу (0 - ещё ни разу).
+    var saved: TimeInterval = 0
+
+    init() {}
+
+    /// Человек закончил слово: счётчик +1. surface - написание для базы (словарное или подтверждённое человеком).
+    mutating func learn(key: String, surface: String, confirmed: Bool, at now: TimeInterval) {
+        var word = words[key] ?? UserWord(surface: surface, count: 0, time: now)
+        word.count = word.count(at: now) + 1
+        word.time = max(word.time, now)
+        word.surface = surface
+        word.confirmed = word.confirmed || confirmed
+        words[key] = word
+    }
+
+    /// Забыть слово. В отложенных правках остаётся отметка: при слиянии с базой слово уйдёт и оттуда.
+    mutating func forget(key: String, at now: TimeInterval, keepMark: Bool) {
+        words[key] = keepMark ? UserWord(surface: key, count: 0, time: now, forgotten: now) : nil
+    }
+
+    /// Правки приложения новее appliedEdits. addsWords - добавлять ли слова: в отложенные правки клавиатуры
+    /// не добавляются (слово добавится в базу), удаления и очистка применяются к обоим.
+    mutating func apply(_ edits: [UserWordEdit], addsWords: Bool) {
+        // по времени, при равном - в порядке файла (добавил и сразу удалил в ту же секунду)
+        let ordered = edits.enumerated().sorted { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }.map(\.element)
+        for edit in ordered where edit.time > appliedEdits {
+            let key = edit.word.lowercased()
+            switch edit.kind {
+            case .add:
+                guard addsWords, !key.isEmpty else { continue }
+                var word = words[key] ?? UserWord(surface: edit.word, count: 0, time: edit.time)
+                if word.forgotten > 0, word.count == 0 { word = UserWord(surface: edit.word, count: 0, time: edit.time) }
+                word.surface = edit.word
+                word.manual = true
+                word.confirmed = true
+                if edit.time > word.time {
+                    word.count = word.count(at: edit.time)
+                    word.time = edit.time
+                }
+                words[key] = word
+            case .remove:
+                if let word = words[key], word.time <= edit.time { words[key] = nil }
+            case .clear:
+                // «Очистить» убирает выученные; свои слова удаляются по одному
+                words = words.filter { $0.value.isOwn || $0.value.time > edit.time }
+            }
+        }
+    }
+
+    /// Слить отложенные правки клавиатуры (delta) в базу: счётчики складываются, написание - более новое.
+    mutating func merge(_ delta: UserWordList) {
+        for (key, d) in delta.words {
+            var base = words[key]
+            if d.forgotten > 0, let b = base, b.time <= d.forgotten { base = nil }
+            if d.count <= 0 {
+                words[key] = base  // только отметка «забыть»
+                continue
+            }
+            guard var b = base else {
+                var fresh = d
+                fresh.forgotten = 0
+                words[key] = fresh
+                continue
+            }
+            let t = max(b.time, d.time)
+            b.count = b.count(at: t) + d.count(at: t)
+            if d.time >= b.time { b.surface = d.surface }
+            b.time = t
+            b.manual = b.manual || d.manual
+            b.confirmed = b.confirmed || d.confirmed
+            words[key] = b
+        }
+    }
+
+    /// Убрать давно забытые слова и лишние сверх UserWords.capacity (самые редкие); свои слова остаются.
+    mutating func prune(at now: TimeInterval) {
+        words = words.filter { $0.value.isOwn || ($0.value.count > 0 && $0.value.count(at: now) >= UserWords.forgetBelow) }
+        let extra = words.count - UserWords.capacity
+        guard extra > 0 else { return }
+        let rarest = words.filter { !$0.value.isOwn }
+            .sorted { $0.value.count(at: now) < $1.value.count(at: now) }
+            .prefix(extra)
+            .map(\.key)
+        for key in rarest { words[key] = nil }
+    }
+
+    // MARK: - Текстовый формат
+
+    /// #KBWORDS 1, строки «saved», «edits», затем по слову: w, ключ, написание, счётчик, время, флаги (m - добавлено
+    /// вручную, c - выбрано человеком, «-» - нет), время «забыть» (0 - нет). Поля через табуляцию.
+    init(text: String) {
+        for line in text.split(whereSeparator: \.isNewline) {
+            let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            switch f.first {
+            case "saved": saved = f.count > 1 ? TimeInterval(f[1]) ?? 0 : 0
+            case "edits": appliedEdits = f.count > 1 ? TimeInterval(f[1]) ?? 0 : 0
+            case "w":
+                guard f.count >= 6, !f[1].isEmpty, let count = Double(f[3]), let time = TimeInterval(f[4]) else { continue }
+                var word = UserWord(surface: f[2].isEmpty ? f[1] : f[2], count: count, time: time)
+                word.manual = f[5].contains("m")
+                word.confirmed = f[5].contains("c")
+                word.forgotten = f.count > 6 ? TimeInterval(f[6]) ?? 0 : 0
+                words[f[1]] = word
+            default:
+                continue
+            }
+        }
+    }
+
+    var text: String {
+        var out = "#KBWORDS 1\nsaved\t\(Int(saved))\nedits\t\(Int(appliedEdits))\n"
+        for key in words.keys.sorted() {
+            guard let w = words[key] else { continue }
+            let flags = (w.manual ? "m" : "") + (w.confirmed ? "c" : "")
+            out += "w\t\(key)\t\(w.surface)\t\(String(format: "%.3f", w.count))\t\(Int(w.time))\t\(flags.isEmpty ? "-" : flags)\t\(Int(w.forgotten))\n"
+        }
+        return out
+    }
+}
+
+extension UserWordEdit {
+    /// #KBEDITS 1, затем по правке: вид (add, remove, clear), слово, время.
+    static func parse(_ text: String) -> [UserWordEdit] {
+        text.split(whereSeparator: \.isNewline).compactMap { line in
+            let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard f.count >= 3, let kind = Kind(rawValue: f[0]), let time = TimeInterval(f[2]) else { return nil }
+            return UserWordEdit(kind: kind, word: f[1], time: time)
+        }
+    }
+
+    static func text(_ edits: [UserWordEdit]) -> String {
+        "#KBEDITS 1\n" + edits.map { "\($0.kind.rawValue)\t\($0.word)\t\(Int($0.time))\n" }.joined()
+    }
+}
+
+/// Файлы базы. Чтение и запись целиком; запись через переименование (atomic).
+enum UserWordsFiles {
+    /// Общая папка клавиатуры и приложения; nil - у сборки нет права на группу.
+    static var sharedFolder: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: UserWords.appGroup)?
+            .appendingPathComponent("Library/Application Support/UserWords", isDirectory: true)
+    }
+
+    /// Собственная папка программы (у клавиатуры - для отложенных правок без полного доступа).
+    static var privateFolder: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("UserWords", isDirectory: true)
+    }
+
+    static func words(_ folder: URL, _ language: String) -> URL { folder.appendingPathComponent("\(language).words") }
+    static func edits(_ folder: URL, _ language: String) -> URL { folder.appendingPathComponent("\(language).edits") }
+    static func delta(_ folder: URL, _ language: String) -> URL { folder.appendingPathComponent("\(language).delta") }
+    static func settings(_ folder: URL) -> URL { folder.appendingPathComponent("settings") }
+
+    static func read(_ url: URL) -> String? {
+        try? String(contentsOf: url, encoding: .utf8)
+    }
+
+    static func write(_ text: String, to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: url, options: .atomic)
+    }
+
+    static func modified(_ url: URL) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+    }
+
+    /// Выключатель «Учиться на моих словах» (по умолчанию включён).
+    static func readLearning(_ folder: URL) -> Bool {
+        guard let text = read(settings(folder)) else { return true }
+        for line in text.split(whereSeparator: \.isNewline) {
+            let f = line.split(separator: "\t").map(String.init)
+            if f.count == 2, f[0] == "learning" { return f[1] != "0" }
+        }
+        return true
+    }
+
+    static func writeLearning(_ on: Bool, _ folder: URL) throws {
+        try write("#KBSETTINGS 1\nlearning\t\(on ? 1 : 0)\n", to: settings(folder))
+    }
+}

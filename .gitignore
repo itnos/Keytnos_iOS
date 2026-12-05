@@ -1,0 +1,7 @@
+build/
+.idea/
+xcuserdata/
+.DS_Store
+.swiftpm/
+Packages/*/.build/
+ThirdParty/TinyASR/lib/
