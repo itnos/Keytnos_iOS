@@ -48,12 +48,19 @@ enum UserWords {
         return min(255, Int((100 + 40 * log2(1 + max(count, 0))).rounded()))
     }
 
-    /// Запись для «Моих слов» (добавляет человек): фамилия, название, email. Без пробелов, от 2 до 64 знаков,
-    /// хотя бы одна буква; кроме букв и цифр можно @ . _ - + ' ’ &. Буквы - только русские или только латинские
+    /// Запись для «Моих слов» (добавляет человек): слово, фраза, название, email. От 2 до 64 знаков, хотя бы
+    /// одна буква; кроме букв и цифр можно @ . _ - + ' ’ & и пробел между частями фразы («добрый вечер»:
+    /// не в начале, не в конце, не два подряд). Буквы - только русские или только латинские
     /// (UserWords.language), иначе запись не на чем набрать.
     static func isEntry(_ text: String) -> Bool {
-        guard (2...64).contains(text.count), text.contains(where: \.isLetter), language(of: text) != nil else { return false }
-        return text.allSatisfy { $0.isLetter || $0.isNumber || "@._-+'’&".contains($0) }
+        guard (2...64).contains(text.count), text.contains(where: \.isLetter), language(of: text) != nil,
+              text.first != " ", text.last != " ", !text.contains("  ") else { return false }
+        return text.allSatisfy { $0.isLetter || $0.isNumber || $0 == " " || "@._-+'’&".contains($0) }
+    }
+
+    /// Запись, как её ввёл человек, в виде для базы: края обрезаны, любая серия пробельных знаков - один пробел.
+    static func normalizedEntry(_ raw: String) -> String {
+        raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     /// Слово для базы: буквы, внутри слова дефис или апостроф («кто-то», «don't»), от 2 до 48 знаков.
@@ -125,6 +132,8 @@ struct UserWordEdit: Equatable {
     /// Слово как написано (у clear - пусто).
     let word: String
     let time: TimeInterval
+    /// Только у add после правки своего слова: счёт прежнего написания, он переходит к новому.
+    var count: Double? = nil
 }
 
 /// База одного языка: слова по ключу (слово строчными).
@@ -207,6 +216,10 @@ struct UserWordList: Equatable {
                 if edit.time > word.time {
                     word.count = word.count(at: edit.time)
                     word.time = edit.time
+                }
+                if let carried = edit.count, carried > word.count(at: edit.time) {
+                    word.count = carried
+                    word.time = max(word.time, edit.time)
                 }
                 words[key] = word
             case .remove:
@@ -292,17 +305,22 @@ struct UserWordList: Equatable {
 }
 
 extension UserWordEdit {
-    /// #KBEDITS 1, затем по правке: вид (add, remove, clear), слово, время.
+    /// #KBEDITS 1, затем по правке: вид (add, remove, clear), слово, время; у add может быть ещё счёт.
     static func parse(_ text: String) -> [UserWordEdit] {
         text.split(whereSeparator: \.isNewline).compactMap { line in
             let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
             guard f.count >= 3, let kind = Kind(rawValue: f[0]), let time = TimeInterval(f[2]) else { return nil }
-            return UserWordEdit(kind: kind, word: f[1], time: time)
+            let count = f.count > 3 ? Double(f[3]).flatMap { $0.isFinite && $0 > 0 ? $0 : nil } : nil
+            return UserWordEdit(kind: kind, word: f[1], time: time, count: count)
         }
     }
 
+    /// #KBEDITS 1, затем по правке: вид, слово, время и у add после правки слова - перенесённый счёт.
     static func text(_ edits: [UserWordEdit]) -> String {
-        "#KBEDITS 1\n" + edits.map { "\($0.kind.rawValue)\t\($0.word)\t\(Int($0.time))\n" }.joined()
+        "#KBEDITS 1\n" + edits.map { edit in
+            let count = edit.count.map { "\t" + String(format: "%.3f", $0) } ?? ""
+            return "\(edit.kind.rawValue)\t\(edit.word)\t\(Int(edit.time))\(count)\n"
+        }.joined()
     }
 }
 
@@ -367,12 +385,12 @@ enum UserWordsFiles {
     /// только правки новее уже внесённых) и не меньше времени ещё не внесённой загрузки: правка после загрузки
     /// вносится после неё. Внесённые клавиатурой правки из файла убираются. Возвращает правки, что теперь в файле.
     @discardableResult
-    static func appendEdits(_ new: [(kind: UserWordEdit.Kind, word: String)], language: String, folder: URL) throws -> [UserWordEdit] {
+    static func appendEdits(_ new: [(kind: UserWordEdit.Kind, word: String, count: Double?)], language: String, folder: URL) throws -> [UserWordEdit] {
         let (base, pendingEdits, imported) = pending(folder, language)
         var list = pendingEdits
         var time = max(UserWords.now, base.appliedEdits + 1, (list.map(\.time).max() ?? 0) + 1, imported?.appliedImport ?? 0)
         for edit in new {
-            list.append(UserWordEdit(kind: edit.kind, word: edit.word, time: time))
+            list.append(UserWordEdit(kind: edit.kind, word: edit.word, time: time, count: edit.count))
             time += 1
         }
         try write(UserWordEdit.text(list), to: edits(folder, language))

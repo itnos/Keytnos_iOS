@@ -2,16 +2,19 @@ import SwiftUI
 import UIKit
 
 /// Личная база клавиатуры в приложении, два экрана:
-/// - «Мои слова» - что человек добавил сам (фамилии, названия, email): подставляются первыми;
+/// - «Мои слова» - что человек добавил сам (имена, названия, фразы, email): подставляются первыми;
 /// - «Персонализация» - что клавиатура собрала сама из набранного, выключатель обучения.
 /// Базу пишет клавиатура (если у неё полный доступ); правки отсюда идут в свой файл и вносятся
 /// клавиатурой при следующем её открытии, а списки здесь показывают их сразу (Shared/UserWords.swift).
 
-/// «Мои слова»: добавить, найти, удалить.
+/// «Мои слова»: добавить, найти, изменить (нажатием на слово), удалить (смахнуть влево, после вопроса).
 struct OwnWordsView: View {
     @StateObject private var model = UserWordsModel()
     @State private var newWord = ""
     @State private var query = ""
+    @State private var editing: UserWordsModel.Row?
+    @State private var deleting: UserWordsModel.Row?
+    @State private var askDelete = false
     @Environment(\.scenePhase) private var scenePhase
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
@@ -19,18 +22,19 @@ struct OwnWordsView: View {
         List {
             Section {
                 HStack {
-                    TextField("Слово, фамилия или email", text: $newWord)
+                    TextField("Слово, фраза или email", text: $newWord)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .onSubmit(add)
+                        .onChange(of: newWord) { model.error = nil }
                     Button("Добавить", action: add)
-                        .disabled(newWord.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(UserWords.normalizedEntry(newWord).isEmpty)
                 }
-                if let error = model.error {
+                if editing == nil, let error = model.error {
                     Text(error).font(.footnote).foregroundStyle(.red)
                 }
             } footer: {
-                Text("Пишите так, как должно стоять в тексте: «ВКонтакте», «iPhone», email. В клавиатуре слово добавляется так: нажмите его в кавычках в строке подсказок, затем «+ … в мои слова».")
+                Text("Пишите так, как должно стоять в тексте: «ВКонтакте», «iPhone», «добрый вечер», email. В клавиатуре слово добавляется так: нажмите его в кавычках в строке подсказок, затем «+ … в мои слова».")
             }
 
             Section {
@@ -39,21 +43,36 @@ struct OwnWordsView: View {
                     Text(query.isEmpty ? "Пока пусто" : "Ничего не найдено").foregroundStyle(.secondary)
                 }
                 ForEach(rows) { row in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(row.surface)
-                        Text(row.details).font(.caption).foregroundStyle(.secondary)
+                    Button {
+                        model.error = nil
+                        editing = row
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(row.surface).foregroundStyle(Color.primary)
+                            Text(row.details).font(.caption).foregroundStyle(Color.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .deleteSwipe {
+                        deleting = row
+                        askDelete = true
                     }
                 }
-                .onDelete { offsets in model.remove(offsets.map { rows[$0] }) }
             } header: {
                 Text("Мои слова: \(model.ownRows.count)")
             } footer: {
-                Text("Эти слова подставляются первыми: наберите начало - и слово уже в подсказках, раньше словарных. Сами они не забываются; удалить - смахнуть влево. Клавиатура подхватывает изменения, когда открывается снова.")
+                Text("Эти слова подставляются первыми: наберите начало - и слово уже в подсказках, раньше словарных. Сами они не забываются; изменить - нажмите на слово, удалить - смахните влево.")
             }
         }
         .searchable(text: $query, prompt: "Найти")
         .navigationTitle("Мои слова")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $editing) { row in EditWordSheet(row: row, model: model) }
+        .deleteWordAlert(deleting, isPresented: $askDelete,
+                         message: "Слово уйдёт из «Моих слов», клавиатура перестанет подставлять его первым. Это нельзя отменить.") { row in
+            model.remove([row])
+        }
         .onAppear { model.reload() }
         .onReceive(timer) { _ in model.reloadIfChanged() }
         .onChange(of: scenePhase) { _, phase in
@@ -71,11 +90,64 @@ struct OwnWordsView: View {
     }
 }
 
+/// «Изменить слово»: поле с прежним написанием, «Отмена» вверху, «Сохранить» внизу, как в окнах переноса.
+private struct EditWordSheet: View {
+    let row: UserWordsModel.Row
+    @ObservedObject var model: UserWordsModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Слово, фраза или email", text: $text)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focused)
+                        .onSubmit(save)
+                        .onChange(of: text) { model.error = nil }
+                } footer: {
+                    if let error = model.error {
+                        Text(error).foregroundStyle(.red)
+                    } else {
+                        Text("Пишите так, как должно стоять в тексте: «ВКонтакте», «iPhone», «добрый вечер», email.")
+                    }
+                }
+            }
+            .navigationTitle("Изменить слово")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Отмена") {
+                        model.error = nil
+                        dismiss()
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                BottomButton(title: "Сохранить", enabled: !UserWords.normalizedEntry(text).isEmpty, action: save)
+            }
+        }
+        .onAppear {
+            text = row.surface
+            focused = true
+        }
+    }
+
+    private func save() {
+        if model.edit(row, to: text) { dismiss() }
+    }
+}
+
 /// «Персонализация»: что клавиатура собрала сама, по языкам; выключатель обучения, удалить, очистить.
 struct PersonalizationView: View {
     @StateObject private var model = UserWordsModel()
     @State private var query = ""
     @State private var confirmClear = false
+    @State private var deleting: UserWordsModel.Row?
+    @State private var askDelete = false
     @Environment(\.scenePhase) private var scenePhase
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
@@ -110,8 +182,11 @@ struct PersonalizationView: View {
                         Text(row.surface)
                         Text(row.details).font(.caption).foregroundStyle(.secondary)
                     }
+                    .deleteSwipe {
+                        deleting = row
+                        askDelete = true
+                    }
                 }
-                .onDelete { offsets in model.remove(offsets.map { rows[$0] }) }
             } header: {
                 Text("Слова: \(model.learnedRows.count)")
             } footer: {
@@ -133,6 +208,10 @@ struct PersonalizationView: View {
                             titleVisibility: .visible) {
             Button("Очистить", role: .destructive) { model.clear() }
         }
+        .deleteWordAlert(deleting, isPresented: $askDelete,
+                         message: "Клавиатура забудет, сколько раз вы его набирали. Это нельзя отменить.") { row in
+            model.remove([row])
+        }
         .onAppear { model.reload() }
         .onReceive(timer) { _ in model.reloadIfChanged() }
         .onChange(of: scenePhase) { _, phase in
@@ -146,6 +225,27 @@ struct PersonalizationView: View {
     }
 }
 
+private extension View {
+    /// Смахнуть строку влево, в том числе до края: слово не удаляется сразу, сначала вопрос (deleteWordAlert).
+    func deleteSwipe(_ ask: @escaping () -> Void) -> some View {
+        swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button("Удалить", action: ask).tint(.red)
+        }
+    }
+
+    /// Вопрос перед удалением слова: «Удалить «…»?», пояснение, красная «Удалить» и «Отмена».
+    func deleteWordAlert(_ row: UserWordsModel.Row?, isPresented: Binding<Bool>, message: String,
+                         delete: @escaping (UserWordsModel.Row) -> Void) -> some View {
+        let title = "Удалить «\(row?.surface ?? "")»?"
+        return alert(title, isPresented: isPresented, presenting: row) { row in
+            Button("Удалить", role: .destructive) { delete(row) }
+            Button("Отмена", role: .cancel) {}
+        } message: { _ in
+            Text(message)
+        }
+    }
+}
+
 /// Данные экранов: базы из общей папки и правки приложения поверх них.
 @MainActor
 final class UserWordsModel: ObservableObject {
@@ -155,6 +255,8 @@ final class UserWordsModel: ObservableObject {
         let language: String  // база, где оно лежит: ru или en
         let surface: String
         let details: String
+        /// Счёт на сейчас: при правке слова переходит к новому написанию.
+        let count: Double
     }
 
     /// Язык списка «Персонализации».
@@ -204,14 +306,14 @@ final class UserWordsModel: ObservableObject {
         if currentDates() != dates { reload() }
     }
 
+    static let entryError = "Нужно от 2 до 64 знаков: буквы (только русские или только латинские), цифры, пробел, @ . _ - + ' &."
+
     /// Добавить в «Мои слова» (в базу того языка, чьи у записи буквы). false - запись не подходит, причина в error.
     @discardableResult
     func add(_ raw: String) -> Bool {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = UserWords.normalizedEntry(raw)
         guard UserWords.isEntry(text), let wordLanguage = UserWords.language(of: text) else {
-            error = text.contains(where: \.isWhitespace)
-                ? "Нужно одно слово без пробелов."
-                : "Нужно от 2 до 64 знаков: буквы (только русские или только латинские), цифры, @ . _ - + ' &."
+            error = Self.entryError
             return false
         }
         if ownRows.contains(where: { $0.key == text.lowercased() && $0.surface == text }) {
@@ -219,33 +321,66 @@ final class UserWordsModel: ObservableObject {
             return false
         }
         error = nil
-        write([UserWordEdit.Kind.add], words: [text], language: wordLanguage)
+        write([(kind: .add, word: text, count: nil)], language: wordLanguage)
+        return true
+    }
+
+    /// Изменить своё слово: прежнее удаляется, новое добавляется (язык может смениться), счёт переходит к новому.
+    /// false - запись не подходит или такое слово уже есть, причина в error.
+    @discardableResult
+    func edit(_ row: Row, to raw: String) -> Bool {
+        let text = UserWords.normalizedEntry(raw)
+        guard UserWords.isEntry(text), let newLanguage = UserWords.language(of: text) else {
+            error = Self.entryError
+            return false
+        }
+        let key = text.lowercased()
+        let sameKey = key == row.key && newLanguage == row.language
+        if sameKey, text == row.surface {
+            error = nil
+            return true
+        }
+        if !sameKey, ownRows.contains(where: { $0.key == key && $0.language == newLanguage }) {
+            error = "«\(text)» уже в моих словах."
+            return false
+        }
+        error = nil
+        if sameKey {
+            write([(kind: .add, word: text, count: nil)], language: newLanguage)  // другое написание того же слова
+        } else {
+            let carried = row.count > 0 ? row.count : nil
+            if newLanguage == row.language {
+                write([(kind: .remove, word: row.key, count: nil), (kind: .add, word: text, count: carried)], language: newLanguage)
+            } else {
+                write([(kind: .remove, word: row.key, count: nil)], language: row.language)
+                write([(kind: .add, word: text, count: carried)], language: newLanguage)
+            }
+        }
         return true
     }
 
     func remove(_ rows: [Row]) {
         for language in UserWords.languages {
             let keys = rows.filter { $0.language == language }.map(\.key)
-            if !keys.isEmpty { write(Array(repeating: .remove, count: keys.count), words: keys, language: language) }
+            if !keys.isEmpty { write(keys.map { (kind: .remove, word: $0, count: nil) }, language: language) }
         }
     }
 
     /// Очистить персонализацию выбранного языка («Мои слова» остаются).
     func clear() {
-        write([.clear], words: [""], language: language)
+        write([(kind: .clear, word: "", count: nil)], language: language)
     }
 
     // MARK: - Файлы
 
     /// Дописать правки в файл правок языка (UserWordsFiles.appendEdits).
-    private func write(_ kinds: [UserWordEdit.Kind], words: [String], language: String) {
+    private func write(_ new: [(kind: UserWordEdit.Kind, word: String, count: Double?)], language: String) {
         guard let folder else {
             error = "Общая папка недоступна: правка не сохранится."
             return
         }
         do {
-            edits[language] = try UserWordsFiles.appendEdits(zip(kinds, words).map { (kind: $0, word: $1) },
-                                                             language: language, folder: folder)
+            edits[language] = try UserWordsFiles.appendEdits(new, language: language, folder: folder)
             dates = currentDates()
             rebuild()
         } catch {
@@ -284,7 +419,7 @@ final class UserWordsModel: ObservableObject {
             var list = lists[language] ?? UserWordList()
             list.applyPending(import: imports[language], edits: edits[language] ?? [])
             for (key, word) in list.words where word.isOwn {
-                own.append(Row(key: key, language: language, surface: word.surface, details: Self.details(word)))
+                own.append(Row(key: key, language: language, surface: word.surface, details: Self.details(word), count: word.count(at: now)))
             }
             guard language == self.language else { continue }
             let learned = list.words.filter { !$0.value.isOwn && $0.value.count > 0 }
@@ -292,7 +427,7 @@ final class UserWordsModel: ObservableObject {
                     let fa = a.value.frequency(at: now), fb = b.value.frequency(at: now)
                     return fa != fb ? fa > fb : a.key < b.key
                 }
-            learnedRows = learned.map { Row(key: $0.key, language: language, surface: $0.value.surface, details: Self.details($0.value)) }
+            learnedRows = learned.map { Row(key: $0.key, language: language, surface: $0.value.surface, details: Self.details($0.value), count: $0.value.count(at: now)) }
         }
         ownRows = own.sorted { $0.surface.localizedCaseInsensitiveCompare($1.surface) == .orderedAscending }
         let saved = lists.values.map(\.saved).max() ?? 0

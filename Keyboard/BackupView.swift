@@ -362,8 +362,8 @@ private struct CheckRow: View {
     }
 }
 
-/// Главная кнопка окна внизу во всю ширину.
-private struct BottomButton: View {
+/// Главная кнопка окна внизу во всю ширину (окна переноса и «Изменить слово»).
+struct BottomButton: View {
     let title: String
     var role: ButtonRole?
     var enabled = true
@@ -618,13 +618,13 @@ final class BackupModel: ObservableObject {
             for language in UserWords.languages {
                 let keys = own.filter { $0.language == language }.map { $0.word.lowercased() }
                 guard !keys.isEmpty else { continue }
-                try UserWordsFiles.appendEdits(keys.map { (kind: .remove, word: $0) }, language: language, folder: folder)
+                try UserWordsFiles.appendEdits(keys.map { (kind: .remove, word: $0, count: nil) }, language: language, folder: folder)
             }
             done.append("\(Part.own.title): \(own.count)")
         }
         if parts.contains(.learned) {
             for language in UserWords.languages {
-                try UserWordsFiles.appendEdits([(kind: .clear, word: "")], language: language, folder: folder)
+                try UserWordsFiles.appendEdits([(kind: .clear, word: "", count: nil)], language: language, folder: folder)
             }
             done.append("\(Part.learned.title): \(current.learnedWords?.count ?? 0)")
         }
