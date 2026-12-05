@@ -257,13 +257,15 @@ final class KeyboardViewController: UIInputViewController {
         .creditCardFamilyName, .creditCardType,
     ]
 
-    /// Долгое нажатие на вариант: слово личной базы можно забыть, про слово общего словаря - подсказка.
+    /// Долгое нажатие на вариант: слово личной базы можно забыть, про слово общего словаря или нецензурное - подсказка.
     private func offerToForget(_ text: String) {
         guard let language = UserWords.language(of: text) else { return }
         personal.contains(text, language: language) { [weak self] has in
             guard let self else { return }
             guard has else {
-                self.suggestionBar.showNote("«\(text)» из общего словаря")
+                let listed = language == ProfanityWords.language && ProfanityWords.entry(text.lowercased()) != nil
+                self.suggestionBar.showNote(listed ? "«\(text)» из нецензурных слов, выключаются в «Персонализации»"
+                                                   : "«\(text)» из общего словаря")
                 return
             }
             self.suggestionBar.showPrompt("Забыть «\(text)»") { [weak self] in

@@ -22,7 +22,7 @@ import Foundation
 /// - `ru.edits`, `en.edits` - правки человека в приложении (добавить, удалить, очистить); пишет только
 ///   приложение, клавиатура вносит их в базу при следующем открытии и отмечает в базе, до какого времени внесла;
 ///   загрузку из файла и правки клавиатура вносит по порядку времени (UserWordList.applyPending);
-/// - `settings` - выключатель «Учиться на моих словах»; пишет только приложение;
+/// - `settings` - выключатели «Учиться на моих словах» и «Нецензурные слова» (UserWordsSettings); пишет только приложение;
 /// - `ru.import`, `en.import`, `emoji.import` - загрузка из файла («Перенос и очистка данных»,
 ///   Shared/UserDataBackup.swift); пишет только приложение, клавиатура вносит её при следующем открытии и отмечает,
 ///   до какого времени внесла (у слов - строка import в базе, у смайликов - в копии `emoji`); очистка истории
@@ -324,6 +324,14 @@ extension UserWordEdit {
     }
 }
 
+/// Выключатели в приложении («Персонализация»), файл `settings`. Нет файла или строки - включено.
+struct UserWordsSettings: Equatable {
+    /// «Учиться на моих словах».
+    var learning = true
+    /// «Нецензурные слова» (KeyboardExtension/Swipe/ProfanityWords.swift).
+    var profanity = true
+}
+
 /// Файлы базы. Чтение и запись целиком; запись через переименование (atomic).
 enum UserWordsFiles {
     /// Общая папка клавиатуры и приложения; nil - у сборки нет права на группу.
@@ -360,17 +368,25 @@ enum UserWordsFiles {
     }
 
     /// Выключатель «Учиться на моих словах» (по умолчанию включён).
-    static func readLearning(_ folder: URL) -> Bool {
-        guard let text = read(settings(folder)) else { return true }
+    /// #KBSETTINGS 1, затем строки «имя<TAB>0 или 1»: learning, profanity. Нет файла или строки - включено.
+    static func readSettings(_ folder: URL) -> UserWordsSettings {
+        var result = UserWordsSettings()
+        guard let text = read(settings(folder)) else { return result }
         for line in text.split(whereSeparator: \.isNewline) {
             let f = line.split(separator: "\t").map(String.init)
-            if f.count == 2, f[0] == "learning" { return f[1] != "0" }
+            guard f.count == 2 else { continue }
+            switch f[0] {
+            case "learning": result.learning = f[1] != "0"
+            case "profanity": result.profanity = f[1] != "0"
+            default: continue
+            }
         }
-        return true
+        return result
     }
 
-    static func writeLearning(_ on: Bool, _ folder: URL) throws {
-        try write("#KBSETTINGS 1\nlearning\t\(on ? 1 : 0)\n", to: settings(folder))
+    static func writeSettings(_ value: UserWordsSettings, _ folder: URL) throws {
+        try write("#KBSETTINGS 1\nlearning\t\(value.learning ? 1 : 0)\nprofanity\t\(value.profanity ? 1 : 0)\n",
+                  to: settings(folder))
     }
 
     /// Ещё не внесённые клавиатурой правки приложения и загрузка из файла для базы одного языка.

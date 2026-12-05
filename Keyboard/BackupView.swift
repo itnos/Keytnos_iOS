@@ -346,12 +346,28 @@ private struct CheckRow: View {
                 Image(systemName: checked ? "checkmark.circle.fill" : "circle")
                     .font(.title2)
                     .foregroundStyle(checked ? Color.accentColor : Color.secondary)
-                Text(title)
-                    .foregroundStyle(Color.primary)
-                Spacer()
-                if let detail {
-                    Text(detail)
-                        .foregroundStyle(Color.secondary)
+                // количество справа; длинное («обучение включено, нецензурные слова включены») - под названием
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        Text(title)
+                            .foregroundStyle(Color.primary)
+                        Spacer(minLength: 12)
+                        if let detail {
+                            Text(detail)
+                                .foregroundStyle(Color.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .foregroundStyle(Color.primary)
+                        if let detail {
+                            Text(detail)
+                                .font(.subheadline)
+                                .foregroundStyle(Color.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .contentShape(Rectangle())
@@ -487,7 +503,7 @@ final class BackupModel: ObservableObject {
             let n = backup.emoji?.count ?? 0
             return n == 0 ? nil : plural(n, "смайлик", "смайлика", "смайликов")
         case .settings:
-            return backup.settings.map { $0.learning ? "обучение включено" : "обучение выключено" }
+            return backup.settings?.text
         }
     }
 
@@ -531,7 +547,8 @@ final class BackupModel: ObservableObject {
         backup.emoji = emoji.items
             .map { UserDataBackup.Emoji(emoji: $0.key, count: $0.value.count, time: $0.value.time) }
             .sorted { $0.emoji < $1.emoji }
-        backup.settings = UserDataBackup.Settings(learning: UserWordsFiles.readLearning(folder))
+        let settings = UserWordsFiles.readSettings(folder)
+        backup.settings = UserDataBackup.Settings(learning: settings.learning, profanity: settings.profanity)
         current = backup
     }
 
@@ -599,9 +616,12 @@ final class BackupModel: ObservableObject {
             try UserWordsFiles.write(pending.text, to: url)
             done.append("\(Part.emoji.title): \(items.count)")
         }
-        if parts.contains(.settings), let settings = file.settings {
-            try UserWordsFiles.writeLearning(settings.learning, folder)
-            done.append("Настройки: " + (settings.learning ? "обучение включено" : "обучение выключено"))
+        if parts.contains(.settings), let incoming = file.settings {
+            var settings = UserWordsFiles.readSettings(folder)
+            settings.learning = incoming.learning
+            if let profanity = incoming.profanity { settings.profanity = profanity }  // нет в файле - не трогать
+            try UserWordsFiles.writeSettings(settings, folder)
+            done.append("Настройки: " + incoming.text)
         }
         reload()
         return done

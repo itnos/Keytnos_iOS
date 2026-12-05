@@ -30,7 +30,8 @@ enum LearnResult {
 /// попадает в базу, только когда человек сам его добавил (add). Сохраняет выученное в общую папку, если у клавиатуры полный
 /// доступ, иначе - отложенными правками в свою папку (переедут в общую, когда доступ включат). Правки человека
 /// из приложения (добавить, удалить, очистить, выключатель обучения) и загрузку из файла («Перенос данных»)
-/// читает при каждом открытии клавиатуры.
+/// читает при каждом открытии клавиатуры. Нецензурные слова (ProfanityWords) идут движку вместе с базой, пока включён
+/// их переключатель, и учатся так же, как словарные.
 /// Устройство файлов - Shared/UserWords.swift. Всё состояние живёт на своей очереди: главный поток файлов не ждёт.
 final class PersonalDictionary {
     private let queue = DispatchQueue(label: "net.sit30.keytnos.userwords", qos: .utility)
@@ -50,6 +51,8 @@ final class PersonalDictionary {
     private var states: [String: State] = [:]   // только на queue
     private var loaded = false
     private var learning = true
+    /// «Нецензурные слова» (приложение → «Персонализация»): слова ProfanityWords идут движку.
+    private var profanity = true
     private var fullAccess = false
     private var unsaved = 0
     /// Последнее выученное слово и как было до него: «стереть» сразу после конца слова отменяет выученное.
@@ -91,6 +94,10 @@ final class PersonalDictionary {
         } else if let own = state.effective.words[word.text.lowercased()] {
             key = word.text.lowercased()  // своё новое слово, добавленное раньше
             surface = own.surface
+        } else if language == ProfanityWords.language, profanity,
+                  let listed = ProfanityWords.entry(word.text.lowercased()) {
+            key = word.text.lowercased()  // нецензурное: в общем словаре его нет, написание из списка
+            surface = listed.surface
         } else {
             return .unknown
         }
@@ -144,7 +151,7 @@ final class PersonalDictionary {
             state.effective.words[key] = nil
             state.delta.forget(key: key, at: UserWords.now, keepMark: true)
             states[language] = state
-            swipeService.removePersonalWord(key: key, language: language)
+            publish(key, nil, language: language)  // слово из нецензурных остаётся с частотой списка, пока он включён
             persist()
         }
     }
@@ -171,11 +178,15 @@ final class PersonalDictionary {
 
     private func load() {
         let shared = UserWordsFiles.sharedFolder
-        learning = shared.map(UserWordsFiles.readLearning) ?? true
+        let settings = shared.map(UserWordsFiles.readSettings) ?? UserWordsSettings()
+        learning = settings.learning
+        let profanityChanged = settings.profanity != profanity
+        profanity = settings.profanity
         var pending = false
         for language in UserWords.languages {
             var state = states[language] ?? State()
-            var changed = !loaded
+            // переключили нецензурные слова: базу этого языка движку отдать заново
+            var changed = !loaded || (profanityChanged && language == ProfanityWords.language)
             if let shared {
                 let wordsURL = UserWordsFiles.words(shared, language)
                 let wordsDate = UserWordsFiles.modified(wordsURL)
@@ -214,7 +225,7 @@ final class PersonalDictionary {
             states[language] = state
         }
         loaded = true
-        log.notice("личная база: ru \(self.states["ru"]?.effective.words.count ?? 0, privacy: .public), en \(self.states["en"]?.effective.words.count ?? 0, privacy: .public), полный доступ \(self.fullAccess, privacy: .public), учиться \(self.learning, privacy: .public)")
+        log.notice("личная база: ru \(self.states["ru"]?.effective.words.count ?? 0, privacy: .public), en \(self.states["en"]?.effective.words.count ?? 0, privacy: .public), полный доступ \(self.fullAccess, privacy: .public), учиться \(self.learning, privacy: .public), нецензурные \(self.profanity, privacy: .public)")
         // с полным доступом сразу переносим в общую базу отложенное и правки приложения
         if fullAccess, pending { persist() }
     }
@@ -290,20 +301,32 @@ final class PersonalDictionary {
 
     private func publishAll(_ list: UserWordList, language: String) {
         let now = UserWords.now
-        let words = list.words.compactMap { key, word -> PersonalWord? in
-            guard word.count > 0 || word.isOwn else { return nil }
-            return PersonalWord(key: key, surface: word.surface, frequency: word.frequency(at: now), own: word.isOwn)
-        }
+        var keys = Set(list.words.keys)
+        if language == ProfanityWords.language, profanity { keys.formUnion(ProfanityWords.all.keys) }
+        let words = keys.compactMap { engineWord($0, list.words[$0], language: language, now: now) }
         swipeService.setPersonalWords(words, language: language)
     }
 
     private func publish(_ key: String, _ word: UserWord?, language: String) {
-        guard let word, word.count > 0 || word.isOwn else {
+        if let entry = engineWord(key, word, language: language, now: UserWords.now) {
+            swipeService.updatePersonalWord(entry, language: language)
+        } else {
             swipeService.removePersonalWord(key: key, language: language)
-            return
         }
-        swipeService.updatePersonalWord(PersonalWord(key: key, surface: word.surface,
-                                                     frequency: word.frequency(at: UserWords.now), own: word.isOwn),
-                                        language: language)
+    }
+
+    /// Слово key для движка: из базы, из нецензурных слов (частота - большая из двух) или nil - движку оно не нужно.
+    /// Нецензурные слова выключены - их нет и среди выученных; в «Моих словах» они остаются: их добавил сам человек.
+    private func engineWord(_ key: String, _ word: UserWord?, language: String, now: TimeInterval) -> PersonalWord? {
+        let listed = language == ProfanityWords.language ? ProfanityWords.entry(key) : nil
+        if listed != nil, !profanity {
+            guard let word, word.isOwn else { return nil }
+            return PersonalWord(key: key, surface: word.surface, frequency: word.frequency(at: now), own: true)
+        }
+        guard let word, word.count > 0 || word.isOwn else {
+            return listed.map { PersonalWord(key: key, surface: $0.surface, frequency: $0.frequency, own: false) }
+        }
+        return PersonalWord(key: key, surface: word.surface, frequency: max(word.frequency(at: now), listed?.frequency ?? 0),
+                            own: word.isOwn)
     }
 }

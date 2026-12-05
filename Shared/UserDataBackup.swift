@@ -43,6 +43,27 @@ struct UserDataBackup: Codable, Equatable {
     struct Settings: Codable, Equatable {
         /// «Учиться на моих словах».
         var learning: Bool
+        /// «Нецензурные слова»; nil - в файле нет (выгружен до 05.12.2026 вечера): при загрузке не трогать.
+        var profanity: Bool?
+
+        init(learning: Bool, profanity: Bool? = nil) {
+            self.learning = learning
+            self.profanity = profanity
+        }
+
+        /// Чего нет в файле - включено (learning) или не трогать (profanity): как в файле `settings`.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            learning = try c.decodeIfPresent(Bool.self, forKey: .learning) ?? true
+            profanity = try c.decodeIfPresent(Bool.self, forKey: .profanity)
+        }
+
+        /// «обучение включено, нецензурные слова включены» - для окон переноса.
+        var text: String {
+            var text = learning ? "обучение включено" : "обучение выключено"
+            if let profanity { text += profanity ? ", нецензурные слова включены" : ", нецензурные слова выключены" }
+            return text
+        }
     }
 
     enum ReadError: LocalizedError {

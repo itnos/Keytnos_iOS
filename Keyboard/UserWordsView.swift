@@ -3,7 +3,7 @@ import UIKit
 
 /// Личная база клавиатуры в приложении, два экрана:
 /// - «Мои слова» - что человек добавил сам (имена, названия, фразы, email): подставляются первыми;
-/// - «Персонализация» - что клавиатура собрала сама из набранного, выключатель обучения.
+/// - «Персонализация» - что клавиатура собрала сама из набранного, выключатели обучения и нецензурных слов.
 /// Базу пишет клавиатура (если у неё полный доступ); правки отсюда идут в свой файл и вносятся
 /// клавиатурой при следующем её открытии, а списки здесь показывают их сразу (Shared/UserWords.swift).
 
@@ -141,7 +141,7 @@ private struct EditWordSheet: View {
     }
 }
 
-/// «Персонализация»: что клавиатура собрала сама, по языкам; выключатель обучения, удалить, очистить.
+/// «Персонализация»: что клавиатура собрала сама, по языкам; выключатели обучения и нецензурных слов, удалить, очистить.
 struct PersonalizationView: View {
     @StateObject private var model = UserWordsModel()
     @State private var query = ""
@@ -165,6 +165,12 @@ struct PersonalizationView: View {
                         }
                     }
                 }
+            }
+
+            Section {
+                Toggle("Нецензурные слова", isOn: $model.profanity)
+            } footer: {
+                Text("Мат и грубые слова подсказываются и распознаются свайпом, как обычные. Выключите, если они не нужны.")
             }
 
             Section {
@@ -264,7 +270,11 @@ final class UserWordsModel: ObservableObject {
         didSet { if language != oldValue { rebuild() } }
     }
     @Published var learning = true {
-        didSet { if learning != oldValue, !reading { saveLearning() } }
+        didSet { if learning != oldValue, !reading { saveSettings() } }
+    }
+    /// «Нецензурные слова»: клавиатура отдаёт их движку, пока включено (по умолчанию включено).
+    @Published var profanity = true {
+        didSet { if profanity != oldValue, !reading { saveSettings() } }
     }
     /// «Мои слова» обоих языков, по алфавиту.
     @Published private(set) var ownRows: [Row] = []
@@ -291,7 +301,9 @@ final class UserWordsModel: ObservableObject {
             return
         }
         reading = true
-        learning = UserWordsFiles.readLearning(folder)
+        let settings = UserWordsFiles.readSettings(folder)
+        learning = settings.learning
+        profanity = settings.profanity
         reading = false
         for language in UserWords.languages {
             lists[language] = UserWordsFiles.read(UserWordsFiles.words(folder, language)).map(UserWordList.init(text:)) ?? UserWordList()
@@ -388,10 +400,10 @@ final class UserWordsModel: ObservableObject {
         }
     }
 
-    private func saveLearning() {
+    private func saveSettings() {
         guard let folder else { return }
         do {
-            try UserWordsFiles.writeLearning(learning, folder)
+            try UserWordsFiles.writeSettings(UserWordsSettings(learning: learning, profanity: profanity), folder)
         } catch {
             self.error = "Не удалось сохранить: \(error.localizedDescription)"
         }
