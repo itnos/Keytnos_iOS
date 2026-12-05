@@ -26,11 +26,12 @@ final class EmojiController {
     private(set) var mode: EmojiMode = .closed
     private weak var host: EmojiHost?
     private var catalog: EmojiCatalog?
-    private let history = EmojiHistory()
+    private let history: EmojiHistory
     private var query = ""
 
-    init(host: EmojiHost) {
+    init(host: EmojiHost, history: EmojiHistory) {
         self.host = host
+        self.history = history
     }
 
     var isOpen: Bool { mode != .closed }

@@ -29,7 +29,8 @@ enum LearnResult {
 /// из общего словаря, в его написании (опечатка после пробела в базу не попадает); новое слово (имя, «щас»)
 /// попадает в базу, только когда человек сам его добавил (add). Сохраняет выученное в общую папку, если у клавиатуры полный
 /// доступ, иначе - отложенными правками в свою папку (переедут в общую, когда доступ включат). Правки человека
-/// из приложения (добавить, удалить, очистить, выключатель обучения) читает при каждом открытии клавиатуры.
+/// из приложения (добавить, удалить, очистить, выключатель обучения) и загрузку из файла («Перенос данных»)
+/// читает при каждом открытии клавиатуры.
 /// Устройство файлов - Shared/UserWords.swift. Всё состояние живёт на своей очереди: главный поток файлов не ждёт.
 final class PersonalDictionary {
     private let queue = DispatchQueue(label: "net.sit30.keyboard.userwords", qos: .utility)
@@ -41,6 +42,8 @@ final class PersonalDictionary {
         var baseDate: Date?                // время изменения её файла: перечитывать только новую
         var edits: [UserWordEdit] = []     // правки человека из приложения
         var editsDate: Date?
+        var imported = UserWordList()      // загрузка из файла (приложение, «Перенос данных»)
+        var importDate: Date?
         var delta = UserWordList()         // выученное и забытое, ещё не записанное в общую базу
         var effective = UserWordList()     // база + правки + delta: этим пользуется клавиатура
     }
@@ -181,6 +184,13 @@ final class PersonalDictionary {
                     state.baseDate = wordsDate
                     changed = true
                 }
+                let importURL = UserWordsFiles.importFile(shared, language)
+                let importDate = UserWordsFiles.modified(importURL)
+                if !loaded || importDate != state.importDate {
+                    state.imported = UserWordsFiles.read(importURL).map(UserWordList.init(text:)) ?? UserWordList()
+                    state.importDate = importDate
+                    changed = true
+                }
                 let editsURL = UserWordsFiles.edits(shared, language)
                 let editsDate = UserWordsFiles.modified(editsURL)
                 if !loaded || editsDate != state.editsDate {
@@ -197,7 +207,8 @@ final class PersonalDictionary {
                 state.effective = Self.combine(state)
                 publishAll(state.effective, language: language)
             }
-            if !state.delta.words.isEmpty || state.edits.contains(where: { $0.time > state.base.appliedEdits }) {
+            if !state.delta.words.isEmpty || state.edits.contains(where: { $0.time > state.base.appliedEdits })
+                || state.imported.appliedImport > state.base.appliedImport {
                 pending = true
             }
             states[language] = state
@@ -208,10 +219,11 @@ final class PersonalDictionary {
         if fullAccess, pending { persist() }
     }
 
-    /// База + правки приложения + отложенные правки клавиатуры. Правки приложения применяются и к отложенным:
-    /// удалённое в приложении после употребления не возвращается при слиянии.
+    /// База + ещё не внесённая загрузка из файла + правки приложения + отложенные правки клавиатуры. Правки приложения
+    /// применяются и к отложенным: удалённое в приложении после употребления не возвращается при слиянии.
     private static func combine(_ state: State) -> UserWordList {
         var base = state.base
+        if state.imported.appliedImport > base.appliedImport { base.mergeImported(state.imported) }
         base.apply(state.edits, addsWords: true)
         var delta = state.delta
         delta.apply(state.edits, addsWords: false)
@@ -229,10 +241,15 @@ final class PersonalDictionary {
             for language in UserWords.languages {
                 guard var state = states[language] else { continue }
                 let hasEdits = state.edits.contains { $0.time > state.base.appliedEdits }
-                guard !state.delta.words.isEmpty || hasEdits else { continue }
+                let hasImport = state.imported.appliedImport > state.base.appliedImport
+                guard !state.delta.words.isEmpty || hasEdits || hasImport else { continue }
                 let url = UserWordsFiles.words(shared, language)
                 // базу могла записать клавиатура в другом приложении: берём свежую
                 var base = UserWordsFiles.read(url).map(UserWordList.init(text:)) ?? state.base
+                if state.imported.appliedImport > base.appliedImport {
+                    base.mergeImported(state.imported)
+                    base.appliedImport = state.imported.appliedImport
+                }
                 base.apply(state.edits, addsWords: true)
                 var delta = state.delta
                 delta.apply(state.edits, addsWords: false)

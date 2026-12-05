@@ -33,7 +33,9 @@ final class KeyboardViewController: UIInputViewController {
     /// Номера запросов вариантов к слову из панели голоса: отрицательные, чтобы не путать с набором.
     private var voiceRequestId = 0
     /// Панель смайликов: значок справа в строке подсказок открывает её на месте строки и клавиш (EmojiController).
-    private lazy var emoji = EmojiController(host: self)
+    private lazy var emoji = EmojiController(host: self, history: emojiHistory)
+    /// История смайликов живёт с клавиатурой: при каждом открытии она сверяется с общей папкой (перенос данных).
+    private let emojiHistory = EmojiHistory()
 
     /// Язык запоминается между открытиями клавиатуры (настройки самого расширения, полный доступ не нужен).
     private static let languageKey = "keyboard.language"
@@ -108,6 +110,7 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillAppear(animated)
         refreshForContext()
         personal.reload(fullAccess: hasFullAccess)
+        emojiHistory.syncShared()
     }
 
     override func viewWillDisappear(_ animated: Bool) {

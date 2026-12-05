@@ -51,6 +51,12 @@ struct ContentView: View {
                 }
 
                 Section {
+                    NavigationLink("Перенос данных") { BackupView() }
+                } footer: {
+                    Text("Выгрузить слова, историю смайликов и настройки в файл и загрузить их обратно, например на другом телефоне.")
+                }
+
+                Section {
                     NavigationLink("О программе") { AboutView() }
                 }
             }

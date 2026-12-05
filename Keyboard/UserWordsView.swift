@@ -175,6 +175,7 @@ final class UserWordsModel: ObservableObject {
 
     private var lists: [String: UserWordList] = [:]   // базы, как их записала клавиатура
     private var edits: [String: [UserWordEdit]] = [:]  // правки отсюда, ещё не внесённые клавиатурой
+    private var imports: [String: UserWordList] = [:]  // загрузки из файла («Перенос данных»), ещё не внесённые
     private var dates: [String: Date] = [:]
     private var reading = false
 
@@ -193,6 +194,7 @@ final class UserWordsModel: ObservableObject {
         for language in UserWords.languages {
             lists[language] = UserWordsFiles.read(UserWordsFiles.words(folder, language)).map(UserWordList.init(text:)) ?? UserWordList()
             edits[language] = UserWordsFiles.read(UserWordsFiles.edits(folder, language)).map(UserWordEdit.parse) ?? []
+            imports[language] = UserWordsFiles.read(UserWordsFiles.importFile(folder, language)).map(UserWordList.init(text:)) ?? UserWordList()
         }
         dates = currentDates()
         rebuild()
@@ -275,6 +277,7 @@ final class UserWordsModel: ObservableObject {
         for language in UserWords.languages {
             out["\(language).words"] = UserWordsFiles.modified(UserWordsFiles.words(folder, language))
             out["\(language).edits"] = UserWordsFiles.modified(UserWordsFiles.edits(folder, language))
+            out["\(language).import"] = UserWordsFiles.modified(UserWordsFiles.importFile(folder, language))
         }
         out["settings"] = UserWordsFiles.modified(UserWordsFiles.settings(folder))
         return out
@@ -287,6 +290,7 @@ final class UserWordsModel: ObservableObject {
         var own: [Row] = []
         for language in UserWords.languages {
             var list = lists[language] ?? UserWordList()
+            if let imported = imports[language], imported.appliedImport > list.appliedImport { list.mergeImported(imported) }
             list.apply(edits[language] ?? [], addsWords: true)
             for (key, word) in list.words where word.isOwn {
                 own.append(Row(key: key, language: language, surface: word.surface, details: Self.details(word)))

@@ -21,7 +21,11 @@ import Foundation
 /// - `ru.words`, `en.words` - база; пишет только клавиатура;
 /// - `ru.edits`, `en.edits` - правки человека в приложении (добавить, удалить, очистить); пишет только
 ///   приложение, клавиатура вносит их в базу при следующем открытии и отмечает в базе, до какого времени внесла;
-/// - `settings` - выключатель «Учиться на моих словах»; пишет только приложение.
+/// - `settings` - выключатель «Учиться на моих словах»; пишет только приложение;
+/// - `ru.import`, `en.import`, `emoji.import` - загрузка из файла («Перенос данных», Shared/UserDataBackup.swift);
+///   пишет только приложение, клавиатура вносит её при следующем открытии и отмечает, до какого времени внесла
+///   (у слов - строка import в базе, у смайликов - в настройках клавиатуры);
+/// - `emoji` - копия истории смайликов для выгрузки в файл; пишет только клавиатура (нужен полный доступ).
 /// Файлы пишутся целиком через переименование: читатель не видит половину файла.
 enum UserWords {
     static let appGroup = "group.net.sit30.keyboard"
@@ -128,6 +132,8 @@ struct UserWordList: Equatable {
     var appliedEdits: TimeInterval = 0
     /// Когда клавиатура записала базу (0 - ещё ни разу).
     var saved: TimeInterval = 0
+    /// В базе: загрузки из файла до этого времени уже внесены. В файле загрузки (`*.import`) - время самой загрузки.
+    var appliedImport: TimeInterval = 0
 
     init() {}
 
@@ -139,6 +145,27 @@ struct UserWordList: Equatable {
         word.surface = surface
         word.confirmed = word.confirmed || confirmed
         words[key] = word
+    }
+
+    /// Слить слова из загрузки («Перенос данных»). В отличие от merge счётчики не складываются, берётся больший:
+    /// повторная загрузка того же файла ничего не удваивает. Свои слова остаются своими.
+    mutating func mergeImported(_ other: UserWordList) {
+        for (key, w) in other.words where w.count > 0 || w.isOwn {
+            var fresh = w
+            fresh.forgotten = 0
+            guard var b = words[key] else {
+                words[key] = fresh
+                continue
+            }
+            let t = max(b.time, w.time)
+            b.count = max(b.count(at: t), w.count(at: t))
+            if w.time > b.time { b.surface = w.surface }
+            b.time = t
+            b.manual = b.manual || w.manual
+            b.confirmed = b.confirmed || w.confirmed
+            b.forgotten = 0
+            words[key] = b
+        }
     }
 
     /// Забыть слово. В отложенных правках остаётся отметка: при слиянии с базой слово уйдёт и оттуда.
@@ -214,7 +241,7 @@ struct UserWordList: Equatable {
 
     // MARK: - Текстовый формат
 
-    /// #KBWORDS 1, строки «saved», «edits», затем по слову: w, ключ, написание, счётчик, время, флаги (m - добавлено
+    /// #KBWORDS 1, строки «saved», «edits», «import» (если была загрузка), затем по слову: w, ключ, написание, счётчик, время, флаги (m - добавлено
     /// вручную, c - выбрано человеком, «-» - нет), время «забыть» (0 - нет). Поля через табуляцию.
     init(text: String) {
         for line in text.split(whereSeparator: \.isNewline) {
@@ -222,6 +249,7 @@ struct UserWordList: Equatable {
             switch f.first {
             case "saved": saved = f.count > 1 ? TimeInterval(f[1]) ?? 0 : 0
             case "edits": appliedEdits = f.count > 1 ? TimeInterval(f[1]) ?? 0 : 0
+            case "import": appliedImport = f.count > 1 ? TimeInterval(f[1]) ?? 0 : 0
             case "w":
                 guard f.count >= 6, !f[1].isEmpty, let count = Double(f[3]), let time = TimeInterval(f[4]) else { continue }
                 var word = UserWord(surface: f[2].isEmpty ? f[1] : f[2], count: count, time: time)
@@ -237,6 +265,7 @@ struct UserWordList: Equatable {
 
     var text: String {
         var out = "#KBWORDS 1\nsaved\t\(Int(saved))\nedits\t\(Int(appliedEdits))\n"
+        if appliedImport > 0 { out += "import\t\(Int(appliedImport))\n" }
         for key in words.keys.sorted() {
             guard let w = words[key] else { continue }
             let flags = (w.manual ? "m" : "") + (w.confirmed ? "c" : "")
@@ -279,6 +308,9 @@ enum UserWordsFiles {
     static func edits(_ folder: URL, _ language: String) -> URL { folder.appendingPathComponent("\(language).edits") }
     static func delta(_ folder: URL, _ language: String) -> URL { folder.appendingPathComponent("\(language).delta") }
     static func settings(_ folder: URL) -> URL { folder.appendingPathComponent("settings") }
+    static func importFile(_ folder: URL, _ language: String) -> URL { folder.appendingPathComponent("\(language).import") }
+    static func emoji(_ folder: URL) -> URL { folder.appendingPathComponent("emoji") }
+    static func emojiImport(_ folder: URL) -> URL { folder.appendingPathComponent("emoji.import") }
 
     static func read(_ url: URL) -> String? {
         try? String(contentsOf: url, encoding: .utf8)
