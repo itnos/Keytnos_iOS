@@ -21,7 +21,7 @@
 
 ## Приватность
 
-Свайп и голос распознаются на телефоне. В интернет клавиатура выходит только за моделью голосового ввода: один раз скачивает её с GitHub проекта tinyasr и проверяет по SHA-256.
+Свайп и голос распознаются на телефоне. В интернет клавиатура выходит только за моделью голосового ввода: один раз скачивает её из [релиза этого репозитория](https://github.com/itnos/Keytnos_iOS/releases/tag/voice-model-074a327) (копия модели tinyasr без изменений) и проверяет по SHA-256.
 
 Голосу и списку выученных слов в приложении нужен полный доступ: Настройки → Основные → Клавиатура → Клавиатуры → Keytnos → «Разрешить полный доступ». Без него клавиатура тоже работает и учится, но выученное хранит только у себя.
 
@@ -50,7 +50,7 @@ ThirdParty/TinyASR/fetch.sh
 open Keyboard.xcodeproj
 ```
 
-`fetch.sh` собирает tinyasr для iPhone и симулятора, это минут шесть, в основном загрузка. ExecuTorch Xcode скачает сам через Swift Package Manager, словари соберутся при сборке клавиатуры (`tools/build_dictionary.py`, нужен системный Python 3).
+`fetch.sh` собирает tinyasr для iPhone и симулятора из копии исходников [itnos/tinyasr](https://github.com/itnos/tinyasr), это минут шесть, в основном загрузка. ExecuTorch Xcode скачает сам через Swift Package Manager, словари соберутся при сборке клавиатуры (`tools/build_dictionary.py`, нужен системный Python 3).
 
 Чтобы поставить клавиатуру на свой телефон, укажите в Xcode свою команду разработчика у целей `Keyboard` и `KeyboardExtension` и замените идентификаторы на свои: `net.sit30.keyboard` и `net.sit30.keyboard.swipe` в настройках целей, группу `group.net.sit30.keyboard` в `Config/*.entitlements` и в `Shared/UserWords.swift`.
 

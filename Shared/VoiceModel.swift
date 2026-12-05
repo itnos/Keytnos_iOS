@@ -4,8 +4,8 @@ import Foundation
 import os
 
 /// Голосовой движок tinyasr: файлы модели, где они лежат, скачаны ли.
-/// Модель не входит в сборку: она качается при первом включении голосового ввода
-/// с GitHub tinyasr на зафиксированном коммите и сверяется по размеру и SHA-256. Лежит в общей папке App Group,
+/// Модель не входит в сборку: она качается при первом включении голосового ввода из релиза нашего репозитория
+/// (копия моделей tinyasr с зафиксированного коммита, файлы без изменений) и сверяется по размеру и SHA-256. Лежит в общей папке App Group,
 /// чтобы её видели и приложение, и клавиатура (клавиатуре для этого нужен полный доступ).
 /// Это единственное место, где клавиатура ходит в сеть.
 enum VoiceModel {
@@ -15,14 +15,16 @@ enum VoiceModel {
         /// Размер и SHA-256 после распаковки.
         let size: Int64
         let sha256: String
-        /// Размер .gz на GitHub: по нему считается загрузка.
+        /// Размер .gz в релизе: по нему считается загрузка.
         let gzipSize: Int64
         var url: URL { URL(string: VoiceModel.baseURL + name + ".gz")! }
     }
 
-    /// Коммит tinyasr, с которого берутся модели; тот же, что в ThirdParty/TinyASR/fetch.sh.
+    /// Коммит tinyasr, с которого взяты модели; тот же, что в ThirdParty/TinyASR/fetch.sh.
     static let commit = "074a32767c4e9a1088355399156372b38ee09354"
-    static let baseURL = "https://raw.githubusercontent.com/dkaraush/tinyasr/\(commit)/models/"
+    /// Релиз voice-model-<7 знаков коммита> в github.com/itnos/Keytnos_iOS: файлы .gz из models/ tinyasr этого коммита.
+    /// Новый коммит - новый релиз с его моделями, иначе загрузка не найдёт файлы.
+    static let baseURL = "https://github.com/itnos/Keytnos_iOS/releases/download/voice-model-\(commit.prefix(7))/"
     /// Распознавание: английский, русский, украинский, int4.
     static let asr = File(name: "en-ru-uk.tzf", size: 38_257_705,
                           sha256: "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69",
