@@ -42,6 +42,9 @@ final class KeyboardViewController: UIInputViewController {
     private var language = KeyboardLanguage(rawValue: UserDefaults.standard.string(forKey: languageKey) ?? "") ?? .russian {
         didSet { UserDefaults.standard.set(language.rawValue, forKey: Self.languageKey) }
     }
+    /// Ряд цифр над буквами: выключатель на главном экране приложения (файл `settings` в общей папке).
+    /// Перечитывается при каждом открытии клавиатуры и по сигналу приложения (UserWordsFiles.settingsChanged).
+    private var numberRow = KeyboardViewController.readNumberRow()
 
     private var isCompact: Bool { traitCollection.verticalSizeClass == .compact }
 
@@ -75,7 +78,8 @@ final class KeyboardViewController: UIInputViewController {
 
         keyboardView.delegate = self
         keyboardView.suggestionBar = suggestionBar  // нижнюю полоску строки клавиатура забирает себе ради свайпов
-        keyboardView.layoutModel = .letters(language)
+        keyboardView.layoutModel = layout(for: .letters)
+        observeSettings()
         suggestionBar.onSelect = { [weak self] word in self?.input.choose(word) }
         input.onShiftChange = { [weak self] shift in
             if self?.emoji.isSearching == false { self?.keyboardView.shiftState = shift }  // запрос поиска - строчными
@@ -108,6 +112,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        applyNumberRow()
         refreshForContext()
         personal.reload(fullAccess: hasFullAccess)
         emojiHistory.syncShared()
@@ -127,7 +132,11 @@ final class KeyboardViewController: UIInputViewController {
         // поиск смайликов (поле и ряд найденного) выше строки подсказок: клавиатура на это время выше
         let bar: CGFloat = compact ? 36 : 44
         let top = emoji.isSearching ? EmojiSearchView.height(compact: compact) : bar
-        heightConstraint?.constant = (compact ? 196 : 260) - bar + top
+        // клавиши - четыре обычных ряда; ряд цифр над буквами добавляет низкий ряд на всех страницах,
+        // чтобы клавиатура не меняла высоту при переходе на «123»
+        let keys: CGFloat = (compact ? 196 : 260) - bar
+        let numberRowExtra = numberRow ? keys / 4 * KeyboardLayout.numberRowHeight : 0
+        heightConstraint?.constant = keys + numberRowExtra + top
         barHeightConstraint?.constant = top
         keyboardView.topOverhang = compact ? 36 : 44  // окошко над верхним рядом может заходить на строку подсказок
         voice.setCompact(compact)
@@ -154,7 +163,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func layout(for page: KeyboardPage) -> KeyboardLayout {
         switch page {
-        case .letters: return .letters(language)
+        case .letters: return .letters(language, numberRow: numberRow)
         case .symbols: return .symbols(language)
         case .moreSymbols: return .symbols(language, more: true)
         }
@@ -215,6 +224,38 @@ final class KeyboardViewController: UIInputViewController {
                                            x: path.x, y: path.y, t: path.t)) { [weak self] result in
             self?.input.typedSuggestionsArrived(id: result.id, options: result.options)
         }
+    }
+
+    // MARK: - Ряд цифр над буквами
+
+    /// Открытые клавиатуры этого процесса: сигнал приложения о новых настройках доходит до каждой.
+    private static let liveControllers = NSHashTable<KeyboardViewController>.weakObjects()
+    private static var settingsObserverAdded = false
+
+    private static func readNumberRow() -> Bool {
+        UserWordsFiles.sharedFolder.map(UserWordsFiles.readSettings)?.numberRow ?? false
+    }
+
+    /// Выключатель перечитан: если он изменился, ряд цифр и высота клавиатуры меняются сразу.
+    private func applyNumberRow() {
+        let value = Self.readNumberRow()
+        guard value != numberRow else { return }
+        numberRow = value
+        if keyboardView.layoutModel.page == .letters { keyboardView.layoutModel = layout(for: .letters) }
+        view.setNeedsLayout()
+    }
+
+    /// Приложение после записи настроек шлёт сигнал Darwin: клавиатура, открытая в поле самого приложения,
+    /// меняется, не дожидаясь следующего открытия. Подписка одна на процесс и не снимается.
+    private func observeSettings() {
+        Self.liveControllers.add(self)
+        guard !Self.settingsObserverAdded else { return }
+        Self.settingsObserverAdded = true
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            DispatchQueue.main.async {
+                for controller in KeyboardViewController.liveControllers.allObjects { controller.applyNumberRow() }
+            }
+        }, UserWordsFiles.settingsChanged as CFString, nil, .deliverImmediately)
     }
 
     // MARK: - Личная база слов

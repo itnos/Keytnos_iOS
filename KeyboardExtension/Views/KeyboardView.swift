@@ -210,9 +210,19 @@ final class KeyboardView: UIView {
 
     private func updateLabels() {
         let font = UIFont.systemFont(ofSize: compact ? 20 : 23, weight: .regular)
-        for view in keyViews {
-            view.update(shift: shiftState, returnTitle: returnKeyTitle, letterFont: font, language: layoutModel.language)
+        for (i, view) in keyViews.enumerated() {
+            var letterFont = font
+            // низкий ряд (цифры над буквами): надпись по высоте плашки, но не крупнее букв
+            if let geometry, geometry.keys.indices.contains(i), rowShare(geometry.keys[i].row) < 1 {
+                letterFont = .systemFont(ofSize: min(font.pointSize, geometry.keys[i].frame.height * 0.55), weight: .regular)
+            }
+            view.update(shift: shiftState, returnTitle: returnKeyTitle, letterFont: letterFont, language: layoutModel.language)
         }
+    }
+
+    /// Высота ряда в долях обычного: у ряда цифр над буквами меньше 1.
+    private func rowShare(_ row: Int) -> CGFloat {
+        layoutModel.rowHeights.indices.contains(row) ? layoutModel.rowHeights[row] : 1
     }
 
     private func keyView(for placed: PlacedKey) -> KeyCapView? {
@@ -294,7 +304,9 @@ final class KeyboardView: UIView {
             }
             // буквы и знаки показывают увеличенную копию над собой
             if let text = displayedText(of: placed.key) {
-                balloon.showPreview(text: text, keyFrame: placed.frame, containerWidth: bounds.width)
+                // у низкого ряда (цифры над буквами) окошко ниже, и знак в нём мельче
+                balloon.showPreview(text: text, keyFrame: placed.frame, containerWidth: bounds.width,
+                                    fontSize: 38 * min(rowShare(placed.row), 1))
                 balloonOwner = ObjectIdentifier(touch)
             }
 

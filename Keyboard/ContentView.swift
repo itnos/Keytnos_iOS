@@ -10,6 +10,8 @@ struct ContentView: View {
     @State private var text = ""
     @FocusState private var editing: Bool
     @State private var path: [Page] = []
+    /// «Ряд цифр над буквами» (файл `settings` в общей папке, его читает клавиатура).
+    @State private var numberRow = false
 
     /// Перед переходом на другой экран клавиатура убирается. Иначе при возврате iOS открывает её снова,
     /// а список не получает отступ под неё: низ списка остаётся под клавиатурой и не прокручивается.
@@ -20,6 +22,17 @@ struct ContentView: View {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             }
             path = newPath
+        })
+    }
+
+    /// Файл настроек пишется, только когда выключатель переключил человек; клавиатура меняется сразу.
+    private var numberRowBinding: Binding<Bool> {
+        Binding(get: { numberRow }, set: { value in
+            numberRow = value
+            guard let folder = UserWordsFiles.sharedFolder else { return }
+            var settings = UserWordsFiles.readSettings(folder)
+            settings.numberRow = value
+            try? UserWordsFiles.writeSettings(settings, folder)
         })
     }
 
@@ -56,6 +69,14 @@ struct ContentView: View {
                 }
 
                 Section {
+                    Toggle("Ряд цифр над буквами", isOn: numberRowBinding)
+                } header: {
+                    Text("Настройки")
+                } footer: {
+                    Text("Цифры 1-0 всегда видны над буквами, без перехода на «123».")
+                }
+
+                Section {
                     NavigationLink("Голос", value: Page.voice)
                 } footer: {
                     Text("Речь распознаётся прямо на телефоне движком tinyasr, текст появляется сразу и правится по ходу.")
@@ -80,6 +101,8 @@ struct ContentView: View {
             }
             // Клавиатуру можно убрать, потянув список вниз.
             .scrollDismissesKeyboard(.interactively)
+            // настройку могли поменять загрузкой из файла («Перенос и очистка данных»)
+            .onAppear { numberRow = UserWordsFiles.sharedFolder.map(UserWordsFiles.readSettings)?.numberRow ?? false }
             .navigationTitle("Keytnos")
             .navigationDestination(for: Page.self) { page in
                 switch page {

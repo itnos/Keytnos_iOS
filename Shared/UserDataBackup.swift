@@ -45,23 +45,28 @@ struct UserDataBackup: Codable, Equatable {
         var learning: Bool
         /// «Нецензурные слова»; nil - в файле нет (выгружен до 05.12.2026 вечера): при загрузке не трогать.
         var profanity: Bool?
+        /// «Ряд цифр над буквами»; nil - в файле нет (выгружен до 06.12.2026): при загрузке не трогать.
+        var numberRow: Bool?
 
-        init(learning: Bool, profanity: Bool? = nil) {
+        init(learning: Bool, profanity: Bool? = nil, numberRow: Bool? = nil) {
             self.learning = learning
             self.profanity = profanity
+            self.numberRow = numberRow
         }
 
-        /// Чего нет в файле - включено (learning) или не трогать (profanity): как в файле `settings`.
+        /// Чего нет в файле - включено (learning) или не трогать (profanity, numberRow): как в файле `settings`.
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             learning = try c.decodeIfPresent(Bool.self, forKey: .learning) ?? true
             profanity = try c.decodeIfPresent(Bool.self, forKey: .profanity)
+            numberRow = try c.decodeIfPresent(Bool.self, forKey: .numberRow)
         }
 
-        /// «обучение включено, нецензурные слова включены» - для окон переноса.
+        /// «обучение включено, нецензурные слова включены, ряд цифр выключен» - для окон переноса.
         var text: String {
             var text = learning ? "обучение включено" : "обучение выключено"
             if let profanity { text += profanity ? ", нецензурные слова включены" : ", нецензурные слова выключены" }
+            if let numberRow { text += numberRow ? ", ряд цифр включён" : ", ряд цифр выключен" }
             return text
         }
     }

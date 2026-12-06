@@ -548,7 +548,8 @@ final class BackupModel: ObservableObject {
             .map { UserDataBackup.Emoji(emoji: $0.key, count: $0.value.count, time: $0.value.time) }
             .sorted { $0.emoji < $1.emoji }
         let settings = UserWordsFiles.readSettings(folder)
-        backup.settings = UserDataBackup.Settings(learning: settings.learning, profanity: settings.profanity)
+        backup.settings = UserDataBackup.Settings(learning: settings.learning, profanity: settings.profanity,
+                                                  numberRow: settings.numberRow)
         current = backup
     }
 
@@ -620,6 +621,7 @@ final class BackupModel: ObservableObject {
             var settings = UserWordsFiles.readSettings(folder)
             settings.learning = incoming.learning
             if let profanity = incoming.profanity { settings.profanity = profanity }  // нет в файле - не трогать
+            if let numberRow = incoming.numberRow { settings.numberRow = numberRow }
             try UserWordsFiles.writeSettings(settings, folder)
             done.append("Настройки: " + incoming.text)
         }

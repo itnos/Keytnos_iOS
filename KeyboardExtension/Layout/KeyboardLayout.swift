@@ -109,8 +109,26 @@ struct KeyboardLayout {
     /// Сколько буквенных клавиш помещается в ряд.
     let rowUnits: CGFloat
     let rows: [[Key]]
+    /// Высоты рядов в долях обычного ряда: ряд цифр над буквами ниже (numberRowHeight), остальные - 1.
+    let rowHeights: [CGFloat]
 
-    static func letters(_ language: KeyboardLanguage) -> KeyboardLayout {
+    /// Ряд цифр над буквами - дополнительный, поэтому ниже обычного ряда.
+    static let numberRowHeight: CGFloat = 0.7
+
+    /// rowHeights - доли первых рядов; у рядов дальше списка (или без него) обычная высота 1.
+    init(page: KeyboardPage, language: KeyboardLanguage, rowUnits: CGFloat, rows: [[Key]], rowHeights: [CGFloat]? = nil) {
+        self.page = page
+        self.language = language
+        self.rowUnits = rowUnits
+        self.rows = rows
+        self.rowHeights = rows.indices.map { i in
+            guard let rowHeights, rowHeights.indices.contains(i) else { return 1 }
+            return rowHeights[i]
+        }
+    }
+
+    /// Буквы; numberRow - ряд цифр 1-0 над ними (выключатель «Ряд цифр над буквами» в приложении).
+    static func letters(_ language: KeyboardLanguage, numberRow: Bool = false) -> KeyboardLayout {
         let (letterRows, units, functionWidth) = language.letterRows
         let alternates = language.alternates
         func letterRow(_ letters: String) -> [Key] {
@@ -120,7 +138,12 @@ struct KeyboardLayout {
             + [Key(action: .backspace, width: functionWidth)]
         let rows = [letterRow(letterRows[0]), letterRow(letterRows[1]), third,
                     bottomRow(page: .letters, units: units)]
-        return KeyboardLayout(page: .letters, language: language, rowUnits: units, rows: rows)
+        guard numberRow else { return KeyboardLayout(page: .letters, language: language, rowUnits: units, rows: rows) }
+        // ряд цифр во всю ширину букв, по десять клавиш, без долгого нажатия. Свайп его не видит:
+        // жест нормируется по трём буквенным рядам (KeyboardGeometry.lettersArea)
+        let digits = "1234567890".map { Key(action: .symbol(String($0)), width: units / 10) }
+        return KeyboardLayout(page: .letters, language: language, rowUnits: units, rows: [digits] + rows,
+                              rowHeights: [numberRowHeight])  // остальные ряды - обычной высоты
     }
 
     /// Две страницы знаков: «123» - цифры и частые знаки,
@@ -176,27 +199,32 @@ struct KeyboardGeometry {
     let keys: [PlacedKey]
     /// Область трёх буквенных рядов. Точки жеста и центры клавиш нормируются по ней в 0..1:
     /// ширина ряда (rowUnits клавиш) -> 0..1 по x, три ряда -> 0..1 по y (как в обучении модели FUTO).
+    /// Ряд цифр над буквами в неё не входит: для движка с ним ничего не меняется.
     let lettersArea: CGRect
     let unit: CGFloat
 
     static let sideInset: CGFloat = 3
 
     init(layout: KeyboardLayout, size: CGSize, compact: Bool) {
-        let rowHeight = size.height / CGFloat(layout.rows.count)
+        // обычный ряд - rowHeight, ряд со своей долей (ряд цифр над буквами) ниже; ряды сверху вниз без промежутков
+        let rowHeight = size.height / max(layout.rowHeights.reduce(0, +), 1)
         let unit = (size.width - 2 * Self.sideInset) / layout.rowUnits
         let hGap: CGFloat = 5
         let vGap: CGFloat = compact ? 7 : 11
+        var tops: [CGFloat] = [0]
+        for share in layout.rowHeights { tops.append(tops[tops.count - 1] + rowHeight * share) }
         var placed: [PlacedKey] = []
         for (r, row) in layout.rows.enumerated() {
             let rowWidth = row.reduce(0) { $0 + $1.width }
             var x = Self.sideInset + (layout.rowUnits - rowWidth) / 2 * unit
-            let y = CGFloat(r) * rowHeight
+            let y = tops[r]
+            let height = tops[r + 1] - tops[r]
             for (i, key) in row.enumerated() {
-                var cell = CGRect(x: x, y: y, width: key.width * unit, height: rowHeight)
+                var cell = CGRect(x: x, y: y, width: key.width * unit, height: height)
                 // крайние ячейки тянутся до краёв экрана, чтобы промах мимо края попадал в клавишу
                 if i == 0 { cell.size.width += cell.minX; cell.origin.x = 0 }
                 if i == row.count - 1 { cell.size.width = size.width - cell.minX }
-                let frame = CGRect(x: x, y: y, width: key.width * unit, height: rowHeight)
+                let frame = CGRect(x: x, y: y, width: key.width * unit, height: height)
                     .insetBy(dx: hGap / 2, dy: vGap / 2)
                 placed.append(PlacedKey(key: key, row: r, cell: cell, frame: frame))
                 x += key.width * unit
@@ -204,7 +232,9 @@ struct KeyboardGeometry {
         }
         keys = placed
         self.unit = unit
-        lettersArea = CGRect(x: Self.sideInset, y: 0, width: unit * layout.rowUnits, height: rowHeight * 3)
+        // три ряда обычной высоты от первого ряда с буквами (на страницах знаков - от верхнего ряда)
+        let firstLetterRow = layout.rows.firstIndex { row in row.contains { $0.letter != nil } } ?? 0
+        lettersArea = CGRect(x: Self.sideInset, y: tops[firstLetterRow], width: unit * layout.rowUnits, height: rowHeight * 3)
     }
 
     func key(at point: CGPoint) -> PlacedKey? {

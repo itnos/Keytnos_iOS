@@ -22,7 +22,8 @@ import Foundation
 /// - `ru.edits`, `en.edits` - правки человека в приложении (добавить, удалить, очистить); пишет только
 ///   приложение, клавиатура вносит их в базу при следующем открытии и отмечает в базе, до какого времени внесла;
 ///   загрузку из файла и правки клавиатура вносит по порядку времени (UserWordList.applyPending);
-/// - `settings` - выключатели «Учиться на моих словах» и «Нецензурные слова» (UserWordsSettings); пишет только приложение;
+/// - `settings` - выключатели «Учиться на моих словах», «Нецензурные слова» и «Ряд цифр над буквами»
+///   (UserWordsSettings); пишет только приложение и после записи шлёт сигнал Darwin (UserWordsFiles.settingsChanged);
 /// - `ru.import`, `en.import`, `emoji.import` - загрузка из файла («Перенос и очистка данных»,
 ///   Shared/UserDataBackup.swift); пишет только приложение, клавиатура вносит её при следующем открытии и отмечает,
 ///   до какого времени внесла (у слов - строка import в базе, у смайликов - в копии `emoji`); очистка истории
@@ -324,12 +325,15 @@ extension UserWordEdit {
     }
 }
 
-/// Выключатели в приложении («Персонализация»), файл `settings`. Нет файла или строки - включено.
+/// Выключатели в приложении, файл `settings`: «Учиться на моих словах» и «Нецензурные слова» («Персонализация»),
+/// «Ряд цифр над буквами» (главный экран). Нет файла или строки - как по умолчанию.
 struct UserWordsSettings: Equatable {
-    /// «Учиться на моих словах».
+    /// «Учиться на моих словах», по умолчанию включено.
     var learning = true
-    /// «Нецензурные слова» (KeyboardExtension/Swipe/ProfanityWords.swift).
+    /// «Нецензурные слова» (KeyboardExtension/Swipe/ProfanityWords.swift), по умолчанию включено.
     var profanity = true
+    /// «Ряд цифр над буквами» (KeyboardLayout.letters), по умолчанию выключено.
+    var numberRow = false
 }
 
 /// Файлы базы. Чтение и запись целиком; запись через переименование (atomic).
@@ -367,8 +371,8 @@ enum UserWordsFiles {
         (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }
 
-    /// Выключатель «Учиться на моих словах» (по умолчанию включён).
-    /// #KBSETTINGS 1, затем строки «имя<TAB>0 или 1»: learning, profanity. Нет файла или строки - включено.
+    /// Выключатели приложения. #KBSETTINGS 1, затем строки «имя<TAB>0 или 1»: learning, profanity, numberRow.
+    /// Нет файла или строки - по умолчанию: learning и profanity включены, numberRow выключен.
     static func readSettings(_ folder: URL) -> UserWordsSettings {
         var result = UserWordsSettings()
         guard let text = read(settings(folder)) else { return result }
@@ -378,6 +382,7 @@ enum UserWordsFiles {
             switch f[0] {
             case "learning": result.learning = f[1] != "0"
             case "profanity": result.profanity = f[1] != "0"
+            case "numberRow": result.numberRow = f[1] != "0"
             default: continue
             }
         }
@@ -385,9 +390,15 @@ enum UserWordsFiles {
     }
 
     static func writeSettings(_ value: UserWordsSettings, _ folder: URL) throws {
-        try write("#KBSETTINGS 1\nlearning\t\(value.learning ? 1 : 0)\nprofanity\t\(value.profanity ? 1 : 0)\n",
-                  to: settings(folder))
+        try write("#KBSETTINGS 1\nlearning\t\(value.learning ? 1 : 0)\nprofanity\t\(value.profanity ? 1 : 0)\n"
+                  + "numberRow\t\(value.numberRow ? 1 : 0)\n", to: settings(folder))
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             CFNotificationName(settingsChanged as CFString), nil, nil, true)
     }
+
+    /// Сигнал Darwin «настройки записаны»: открытая клавиатура (например, в поле самого приложения)
+    /// перечитывает выключатели сразу, а не при следующем открытии.
+    static let settingsChanged = "net.sit30.keytnos.settings"
 
     /// Ещё не внесённые клавиатурой правки приложения и загрузка из файла для базы одного языка.
     static func pending(_ folder: URL, _ language: String) -> (base: UserWordList, edits: [UserWordEdit], imported: UserWordList?) {

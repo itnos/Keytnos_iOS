@@ -403,7 +403,10 @@ final class UserWordsModel: ObservableObject {
     private func saveSettings() {
         guard let folder else { return }
         do {
-            try UserWordsFiles.writeSettings(UserWordsSettings(learning: learning, profanity: profanity), folder)
+            var settings = UserWordsFiles.readSettings(folder)  // ряд цифр над буквами - как был
+            settings.learning = learning
+            settings.profanity = profanity
+            try UserWordsFiles.writeSettings(settings, folder)
         } catch {
             self.error = "Не удалось сохранить: \(error.localizedDescription)"
         }

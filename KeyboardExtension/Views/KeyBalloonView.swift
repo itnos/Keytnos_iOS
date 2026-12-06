@@ -41,14 +41,15 @@ final class KeyBalloonView: UIView {
 
     // MARK: - Показ
 
-    /// Увеличенная буква над клавишей keyFrame (координаты KeyboardView), containerWidth - ширина клавиатуры.
-    func showPreview(text: String, keyFrame: CGRect, containerWidth: CGFloat) {
+    /// Увеличенная буква над клавишей keyFrame (координаты KeyboardView), containerWidth - ширина клавиатуры,
+    /// fontSize - размер буквы в окошке (у низкого ряда цифр над буквами меньше).
+    func showPreview(text: String, keyFrame: CGRect, containerWidth: CGFloat, fontSize: CGFloat = 38) {
         isChoiceRow = false
         let headWidth = min(max(keyFrame.width * 1.9, keyFrame.width + 24), 84)
         let headHeight = keyFrame.height * 1.35
         let head = headRect(width: headWidth, height: headHeight, gap: 8, above: keyFrame, containerWidth: containerWidth)
         cellFrames = [head]
-        setLabels([text], font: .systemFont(ofSize: 38, weight: .regular))
+        setLabels([text], font: .systemFont(ofSize: fontSize, weight: .regular))
         setIcons([])
         build(head: head, cornerRadius: 10, keyFrame: keyFrame)
         selection.path = nil
