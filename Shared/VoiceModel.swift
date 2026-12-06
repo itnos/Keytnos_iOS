@@ -70,7 +70,7 @@ enum VoiceModel {
         return total
     }
 
-    /// Удалить движок и недокачанное (раздел «Голос» в приложении). Скачается снова при следующем включении.
+    /// Удалить движок и недокачанное («Голосовой ввод» в приложении). Скачается снова при следующем включении.
     static func remove() throws {
         guard let root = rootFolder, FileManager.default.fileExists(atPath: root.path) else { return }
         try FileManager.default.removeItem(at: root)

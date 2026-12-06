@@ -175,7 +175,7 @@ final class VoiceController: NSObject {
         case .denied:
             return showMessage("Микрофон выключен: Настройки → Приложения → Keytnos → Микрофон")
         default:
-            return showMessage("Разрешите микрофон в приложении Keytnos, раздел «Голос»")
+            return showMessage("Разрешите микрофон в приложении Keytnos, раздел «Жесты и голос»")
         }
         begin()
     }

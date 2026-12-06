@@ -2,7 +2,7 @@ import AVFAudio
 import SwiftUI
 import UIKit
 
-/// Раздел «Голос»: как пользоваться, разрешение на микрофон (его спрашивает приложение, клавиатура пользуется им),
+/// «Голосовой ввод» (раздел «Жесты и голос»): как пользоваться, разрешение на микрофон (его спрашивает приложение, клавиатура пользуется им),
 /// движок распознавания tinyasr (скачан ли, скачать заранее, удалить).
 struct VoiceSettingsView: View {
     @StateObject private var model = VoiceSettingsModel()
@@ -65,7 +65,7 @@ struct VoiceSettingsView: View {
                 Text("Скачивается один раз при первом включении голоса, около \(model.downloadMegabytes) МБ, со страницы Keytnos на GitHub; файлы сверяются по контрольной сумме. Можно скачать заранее здесь, например по Wi-Fi. Интернет клавиатуре нужен только для этого.")
             }
         }
-        .navigationTitle("Голос")
+        .navigationTitle("Голосовой ввод")
         .onAppear { model.refresh() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.refresh() }  // вернулись из Настроек: разрешение могло поменяться

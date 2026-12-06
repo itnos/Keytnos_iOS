@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// «О программе»: версия и открытые компоненты с лицензиями.
+/// «О приложении»: версия, «Как включить» и открытые компоненты с лицензиями.
 /// Строка «работает на технологии FUTO Swipe» обязательна по лицензии весов модели
 /// (FUTO Model Weights License 1.0, ThirdParty/FutoSwipeModel/LICENSE.md): её нельзя убирать.
 struct AboutView: View {
@@ -45,6 +45,9 @@ struct AboutView: View {
                     .font(.headline)
             }
             Section {
+                NavigationLink("Как включить", value: SettingsPage.setup)
+            }
+            Section {
                 ForEach(components) { component in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(component.name).font(.body.weight(.semibold))
@@ -60,7 +63,7 @@ struct AboutView: View {
                 Text("Открытые компоненты")
             }
         }
-        .navigationTitle("О программе")
+        .navigationTitle("О приложении")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

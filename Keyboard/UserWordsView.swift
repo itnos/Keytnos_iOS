@@ -3,7 +3,8 @@ import UIKit
 
 /// Личная база клавиатуры в приложении, два экрана:
 /// - «Мои слова» - что человек добавил сам (имена, названия, фразы, email): подставляются первыми;
-/// - «Персонализация» - что клавиатура собрала сама из набранного, выключатели обучения и нецензурных слов.
+/// - «Выученные слова» - что клавиатура собрала сама из набранного (выключатели обучения и нецензурных слов -
+///   в разделе «Персонализация», SettingsSections.swift).
 /// Базу пишет клавиатура (если у неё полный доступ); правки отсюда идут в свой файл и вносятся
 /// клавиатурой при следующем её открытии, а списки здесь показывают их сразу (Shared/UserWords.swift).
 
@@ -141,8 +142,8 @@ private struct EditWordSheet: View {
     }
 }
 
-/// «Персонализация»: что клавиатура собрала сама, по языкам; выключатели обучения и нецензурных слов, удалить, очистить.
-struct PersonalizationView: View {
+/// «Выученные слова»: что клавиатура собрала сама, по языкам; удалить, очистить.
+struct LearnedWordsView: View {
     @StateObject private var model = UserWordsModel()
     @State private var query = ""
     @State private var confirmClear = false
@@ -154,7 +155,6 @@ struct PersonalizationView: View {
     var body: some View {
         List {
             Section {
-                Toggle("Учиться на моих словах", isOn: $model.learning)
                 Text(model.status)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -165,12 +165,6 @@ struct PersonalizationView: View {
                         }
                     }
                 }
-            }
-
-            Section {
-                Toggle("Нецензурные слова", isOn: $model.profanity)
-            } footer: {
-                Text("Мат и грубые слова подсказываются и распознаются свайпом, как обычные. Выключите, если они не нужны.")
             }
 
             Section {
@@ -201,14 +195,14 @@ struct PersonalizationView: View {
 
             if !model.learnedRows.isEmpty {
                 Section {
-                    Button("Очистить персонализацию", role: .destructive) { confirmClear = true }
+                    Button("Очистить выученные слова", role: .destructive) { confirmClear = true }
                 } footer: {
                     Text("Удаляет слова этого языка, собранные клавиатурой. «Мои слова» остаются.")
                 }
             }
         }
         .searchable(text: $query, prompt: "Найти")
-        .navigationTitle("Персонализация")
+        .navigationTitle("Выученные слова")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Удалить слова этого языка, собранные клавиатурой?", isPresented: $confirmClear,
                             titleVisibility: .visible) {
@@ -265,7 +259,7 @@ final class UserWordsModel: ObservableObject {
         let count: Double
     }
 
-    /// Язык списка «Персонализации».
+    /// Язык списка «Выученных слов».
     @Published var language = "ru" {
         didSet { if language != oldValue { rebuild() } }
     }
@@ -278,10 +272,11 @@ final class UserWordsModel: ObservableObject {
     }
     /// «Мои слова» обоих языков, по алфавиту.
     @Published private(set) var ownRows: [Row] = []
-    /// Персонализация выбранного языка, частые первыми.
+    /// Выученные слова выбранного языка, частые первыми.
     @Published private(set) var learnedRows: [Row] = []
     @Published private(set) var status = ""
-    /// Клавиатура хоть раз записала базу в общую папку (значит, полный доступ у неё был).
+    /// Клавиатура хоть раз записала базу в общую папку или открылась с полным доступом (KeyboardSetup):
+    /// тогда кнопка «Открыть настройки» не нужна.
     @Published private(set) var connected = false
     @Published var error: String?
 
@@ -378,7 +373,7 @@ final class UserWordsModel: ObservableObject {
         }
     }
 
-    /// Очистить персонализацию выбранного языка («Мои слова» остаются).
+    /// Очистить выученные слова выбранного языка («Мои слова» остаются).
     func clear() {
         write([(kind: .clear, word: "", count: nil)], language: language)
     }
@@ -446,8 +441,9 @@ final class UserWordsModel: ObservableObject {
         }
         ownRows = own.sorted { $0.surface.localizedCaseInsensitiveCompare($1.surface) == .orderedAscending }
         let saved = lists.values.map(\.saved).max() ?? 0
-        connected = saved > 0
-        status = Self.status(saved: saved, learning: learning)
+        let fullAccess = KeyboardSetup.hadFullAccess
+        connected = saved > 0 || fullAccess
+        status = Self.status(saved: saved, fullAccess: fullAccess, learning: learning)
     }
 
     private static func details(_ word: UserWord) -> String {
@@ -466,11 +462,14 @@ final class UserWordsModel: ObservableObject {
         return parts.joined(separator: " · ")
     }
 
-    private static func status(saved: TimeInterval, learning: Bool) -> String {
+    private static func status(saved: TimeInterval, fullAccess: Bool, learning: Bool) -> String {
         var parts: [String] = []
         if saved > 0 {
             let date = Date(timeIntervalSinceReferenceDate: saved).formatted(.relative(presentation: .named))
             parts.append("Клавиатура обновила список \(date): она записывает выученное, когда закрывается.")
+        } else if fullAccess {
+            // полный доступ у клавиатуры есть, она просто ещё не запомнила ни одного слова
+            parts.append("Выученных слов пока нет: клавиатура запоминает набранные слова и записывает их сюда, когда закрывается.")
         } else {
             parts.append("Клавиатура ещё не передавала сюда выученные слова. Для этого ей нужен полный доступ: Настройки → Основные → Клавиатура → Клавиатуры → Keytnos → Разрешить полный доступ. Без него клавиатура тоже учится, но этот список не обновляется.")
         }

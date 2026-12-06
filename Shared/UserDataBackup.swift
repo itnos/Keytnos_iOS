@@ -47,19 +47,37 @@ struct UserDataBackup: Codable, Equatable {
         var profanity: Bool?
         /// «Ряд цифр над буквами»; nil - в файле нет (выгружен до 06.12.2026): при загрузке не трогать.
         var numberRow: Bool?
+        /// «Дополнительные символы»; nil - в файле нет (выгружен до 06.12.2026, вечер): при загрузке не трогать.
+        var extraSymbols: Bool?
+        /// «Звуки»; nil - в файле нет (выгружен до 06.12.2026, вечер): при загрузке не трогать.
+        var sound: Bool?
+        /// «Виброотклик клавиш»; nil - в файле нет: при загрузке не трогать.
+        var haptics: Bool?
+        /// «Сила виброотклика», 0...1; nil - в файле нет: при загрузке не трогать.
+        var hapticStrength: Double?
 
-        init(learning: Bool, profanity: Bool? = nil, numberRow: Bool? = nil) {
+        init(learning: Bool, profanity: Bool? = nil, numberRow: Bool? = nil, extraSymbols: Bool? = nil,
+             sound: Bool? = nil, haptics: Bool? = nil, hapticStrength: Double? = nil) {
             self.learning = learning
             self.profanity = profanity
             self.numberRow = numberRow
+            self.extraSymbols = extraSymbols
+            self.sound = sound
+            self.haptics = haptics
+            self.hapticStrength = hapticStrength
         }
 
-        /// Чего нет в файле - включено (learning) или не трогать (profanity, numberRow): как в файле `settings`.
+        /// Чего нет в файле - включено (learning) или не трогать (profanity, numberRow, extraSymbols, звук и вибрация):
+        /// как в файле `settings`.
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             learning = try c.decodeIfPresent(Bool.self, forKey: .learning) ?? true
             profanity = try c.decodeIfPresent(Bool.self, forKey: .profanity)
             numberRow = try c.decodeIfPresent(Bool.self, forKey: .numberRow)
+            extraSymbols = try c.decodeIfPresent(Bool.self, forKey: .extraSymbols)
+            sound = try c.decodeIfPresent(Bool.self, forKey: .sound)
+            haptics = try c.decodeIfPresent(Bool.self, forKey: .haptics)
+            hapticStrength = try c.decodeIfPresent(Double.self, forKey: .hapticStrength).map { min(max($0, 0), 1) }
         }
 
         /// «обучение включено, нецензурные слова включены, ряд цифр выключен» - для окон переноса.
@@ -67,6 +85,10 @@ struct UserDataBackup: Codable, Equatable {
             var text = learning ? "обучение включено" : "обучение выключено"
             if let profanity { text += profanity ? ", нецензурные слова включены" : ", нецензурные слова выключены" }
             if let numberRow { text += numberRow ? ", ряд цифр включён" : ", ряд цифр выключен" }
+            if let extraSymbols { text += extraSymbols ? ", знаки над буквами включены" : ", знаки над буквами выключены" }
+            if let sound { text += sound ? ", звуки включены" : ", звуки выключены" }
+            if let haptics { text += haptics ? ", виброотклик включён" : ", виброотклик выключен" }
+            if let hapticStrength { text += ", сила виброотклика \(Int((hapticStrength * 100).rounded()))%" }
             return text
         }
     }

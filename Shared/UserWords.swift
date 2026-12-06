@@ -22,8 +22,8 @@ import Foundation
 /// - `ru.edits`, `en.edits` - правки человека в приложении (добавить, удалить, очистить); пишет только
 ///   приложение, клавиатура вносит их в базу при следующем открытии и отмечает в базе, до какого времени внесла;
 ///   загрузку из файла и правки клавиатура вносит по порядку времени (UserWordList.applyPending);
-/// - `settings` - выключатели «Учиться на моих словах», «Нецензурные слова» и «Ряд цифр над буквами»
-///   (UserWordsSettings); пишет только приложение и после записи шлёт сигнал Darwin (UserWordsFiles.settingsChanged);
+/// - `settings` - выключатели «Учиться на моих словах», «Нецензурные слова», «Ряд цифр над буквами», звук
+///   и виброотклик клавиш (UserWordsSettings); пишет только приложение и после записи шлёт сигнал Darwin (UserWordsFiles.settingsChanged);
 /// - `ru.import`, `en.import`, `emoji.import` - загрузка из файла («Перенос и очистка данных»,
 ///   Shared/UserDataBackup.swift); пишет только приложение, клавиатура вносит её при следующем открытии и отмечает,
 ///   до какого времени внесла (у слов - строка import в базе, у смайликов - в копии `emoji`); очистка истории
@@ -334,6 +334,15 @@ struct UserWordsSettings: Equatable {
     var profanity = true
     /// «Ряд цифр над буквами» (KeyboardLayout.letters), по умолчанию выключено.
     var numberRow = false
+    /// «Дополнительные символы»: знаки мелко над буквами, долгое нажатие ставит знак (KeyboardLayout.letters),
+    /// по умолчанию выключено.
+    var extraSymbols = false
+    /// «Звуки»: звук нажатия клавиш (Shared/KeyFeedback.swift), по умолчанию выключено.
+    var sound = false
+    /// «Виброотклик клавиш», по умолчанию включено.
+    var haptics = true
+    /// «Сила виброотклика», 0...1, по умолчанию посередине.
+    var hapticStrength = 0.5
 }
 
 /// Файлы базы. Чтение и запись целиком; запись через переименование (atomic).
@@ -371,8 +380,9 @@ enum UserWordsFiles {
         (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }
 
-    /// Выключатели приложения. #KBSETTINGS 1, затем строки «имя<TAB>0 или 1»: learning, profanity, numberRow.
-    /// Нет файла или строки - по умолчанию: learning и profanity включены, numberRow выключен.
+    /// Выключатели приложения. #KBSETTINGS 1, затем строки «имя<TAB>0 или 1»: learning, profanity, numberRow,
+    /// extraSymbols, sound, haptics; hapticStrength - число 0...1 с точкой. Нет файла или строки - по умолчанию:
+    /// learning, profanity и haptics включены, numberRow, extraSymbols и sound выключены, hapticStrength 0.5.
     static func readSettings(_ folder: URL) -> UserWordsSettings {
         var result = UserWordsSettings()
         guard let text = read(settings(folder)) else { return result }
@@ -383,6 +393,11 @@ enum UserWordsFiles {
             case "learning": result.learning = f[1] != "0"
             case "profanity": result.profanity = f[1] != "0"
             case "numberRow": result.numberRow = f[1] != "0"
+            case "extraSymbols": result.extraSymbols = f[1] != "0"
+            case "sound": result.sound = f[1] != "0"
+            case "haptics": result.haptics = f[1] != "0"
+            case "hapticStrength":
+                if let value = Double(f[1]), value.isFinite { result.hapticStrength = min(max(value, 0), 1) }
             default: continue
             }
         }
@@ -391,7 +406,9 @@ enum UserWordsFiles {
 
     static func writeSettings(_ value: UserWordsSettings, _ folder: URL) throws {
         try write("#KBSETTINGS 1\nlearning\t\(value.learning ? 1 : 0)\nprofanity\t\(value.profanity ? 1 : 0)\n"
-                  + "numberRow\t\(value.numberRow ? 1 : 0)\n", to: settings(folder))
+                  + "numberRow\t\(value.numberRow ? 1 : 0)\nextraSymbols\t\(value.extraSymbols ? 1 : 0)\n"
+                  + "sound\t\(value.sound ? 1 : 0)\nhaptics\t\(value.haptics ? 1 : 0)\n"
+                  + "hapticStrength\t\(String(format: "%.2f", value.hapticStrength))\n", to: settings(folder))
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                              CFNotificationName(settingsChanged as CFString), nil, nil, true)
     }

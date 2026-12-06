@@ -102,6 +102,11 @@ final class KeyboardView: UIView {
     weak var suggestionBar: SuggestionBar?
     /// Отладочный счётчик старта свайпа: контроллер подписывается только в отладочной сборке.
     var onSwipeStartEvent: ((SwipeStartEvent) -> Void)?
+    /// Палец коснулся клавиши; repeated - повтор «стереть» по удержанию. Контроллер даёт звук и виброотклик
+    /// (Shared/KeyFeedback.swift).
+    var onKeyDown: ((Key, _ repeated: Bool) -> Void)?
+    /// Над клавишей открылось окошко по долгому нажатию (знаки, меню глобуса): виброотклик.
+    var onKeyHeld: (() -> Void)?
 
     private final class TouchState {
         weak var touch: UITouch?
@@ -302,6 +307,7 @@ final class KeyboardView: UIView {
             } else {
                 keyView(for: placed)?.isPressed = true
             }
+            onKeyDown?(placed.key, false)
             // буквы и знаки показывают увеличенную копию над собой
             if let text = displayedText(of: placed.key) {
                 // у низкого ряда (цифры над буквами) окошко ниже, и знак в нём мельче
@@ -327,6 +333,7 @@ final class KeyboardView: UIView {
                         guard let self, let state, !state.swiping, !state.committed, !state.trailShown,
                               state.maxDrift < self.holdTolerance else { return }
                         state.alternateShown = true
+                        self.onKeyHeld?()
                         let options = alternatives.options.map { self.shiftState == .off ? $0 : $0.uppercased() }
                         self.balloon.showAlternatives(options, selected: alternatives.selected,
                                                       keyFrame: state.placed.frame, containerWidth: self.bounds.width)
@@ -445,11 +452,15 @@ final class KeyboardView: UIView {
                         delegate?.keyboardView(self, didChooseGlobeMenu: items[balloon.selectedIndex])
                     }
                 } else if state.alternateShown {
-                    // печатается выбранная в окошке буква (строчная: заглавную делает TextInput по Shift)
-                    let options = state.placed.key.alternatives?.options ?? []
-                    if options.indices.contains(balloon.selectedIndex) {
-                        delegate?.keyboardView(self, didTap: state.placed.key, text: options[balloon.selectedIndex],
-                                               at: geometry?.normalized(state.start))
+                    // печатается выбранная в окошке буква (строчная: заглавную делает TextInput по Shift);
+                    // знак над буквой («Дополнительные символы») - первый в окошке, он печатается как клавиша знака
+                    let key = state.placed.key
+                    let options = key.alternatives?.options ?? []
+                    let index = balloon.selectedIndex
+                    if let hint = key.hint, index == 0 {
+                        delegate?.keyboardView(self, didTap: Key(action: .symbol(hint), width: key.width), text: hint, at: nil)
+                    } else if options.indices.contains(index) {
+                        delegate?.keyboardView(self, didTap: key, text: options[index], at: geometry?.normalized(state.start))
                     }
                     if abs(end.y - state.start.y) > swipeThreshold { report(.lost(reason: "окошко")) }
                 } else if state.inStrip {
@@ -570,6 +581,7 @@ final class KeyboardView: UIView {
                 state.repeatTimer = Timer.scheduledTimer(withTimeInterval: Self.backspaceRepeatInterval, repeats: true) { [weak self] _ in
                     guard let self else { return }
                     self.delegate?.keyboardView(self, didTap: key, text: nil, at: nil)
+                    self.onKeyDown?(key, true)
                 }
             }
         }
@@ -598,6 +610,7 @@ final class KeyboardView: UIView {
             guard let self, let state, !state.swiping, !state.committed, !state.trailShown,
                   state.maxDrift < self.holdTolerance else { return }
             state.menuShown = true
+            self.onKeyHeld?()
             self.balloon.showMenu(symbols: GlobeMenuItem.allCases.map(\.symbolName), selected: 0,
                                   keyFrame: state.placed.frame, containerWidth: self.bounds.width)
             self.balloonOwner = owner
@@ -788,6 +801,8 @@ private final class KeyCapView: UIView {
     let key: Key
     private let label = UILabel()
     private let icon = UIImageView()
+    /// Знак мелко над буквой («Дополнительные символы»): сверху по центру, буква тогда чуть ниже середины.
+    private var hintLabel: UILabel?
     private var arrows: [UIImageView] = []
     private var mic: UIImageView?
     private var micBackground: UIView?
@@ -828,6 +843,13 @@ private final class KeyCapView: UIView {
         icon.contentMode = .center
         addSubview(label)
         addSubview(icon)
+        if let hint = key.hint {
+            let hintLabel = UILabel()
+            hintLabel.text = hint
+            hintLabel.textAlignment = .center
+            addSubview(hintLabel)
+            self.hintLabel = hintLabel
+        }
         if key.action == .space {
             let config = UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
             arrows = ["chevron.left", "chevron.right"].map { name in
@@ -862,6 +884,12 @@ private final class KeyCapView: UIView {
         super.layoutSubviews()
         label.frame = bounds.insetBy(dx: 2, dy: 0)
         icon.frame = bounds
+        if let hintLabel {
+            // как на образце: середина знака на 0,155 высоты плашки, буква ниже середины на 0,1 высоты
+            let center = bounds.height * 0.155
+            hintLabel.frame = CGRect(x: 2, y: center - 7, width: bounds.width - 4, height: 14)
+            label.frame = label.frame.offsetBy(dx: 0, dy: bounds.height * 0.1)
+        }
         badge?.frame = CGRect(x: bounds.width - 13, y: 4, width: 10, height: 10)
         if arrows.count == 2 {
             // стрелки вплотную к названию языка: «‹ English ›»; справа значок микрофона,
@@ -889,6 +917,7 @@ private final class KeyCapView: UIView {
         icon.tintColor = label
         arrows.forEach { $0.tintColor = theme.keyLabel.withAlphaComponent(0.55) }
         badge?.tintColor = theme.keyLabel.withAlphaComponent(0.55)
+        hintLabel?.textColor = theme.keyLabel.withAlphaComponent(0.6)
         layer.shadowColor = theme.keyShadow.cgColor
         updateColors()
         updateMic(animated: false)
@@ -915,6 +944,12 @@ private final class KeyCapView: UIView {
         var symbol: String?
         let small = UIFont.systemFont(ofSize: 16, weight: .regular)
         label.font = letterFont
+        hintLabel?.font = .systemFont(ofSize: max(8, letterFont.pointSize * 0.4), weight: .semibold)
+        // на низкой плашке (альбомная ориентация) буква под знаком не крупнее 0,55 высоты плашки,
+        // иначе заглавная «Й» задевает знак
+        if hintLabel != nil, bounds.height > 0, letterFont.pointSize > bounds.height * 0.55 {
+            label.font = letterFont.withSize(bounds.height * 0.55)
+        }
         switch key.action {
         case .letter(let s): text = shift == .off ? s : s.uppercased()
         case .symbol(let s): text = s

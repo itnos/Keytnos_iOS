@@ -27,7 +27,6 @@ final class KeyboardViewController: UIInputViewController {
     private var barHeightConstraint: NSLayoutConstraint?
     private var nextGestureId = 1
     /// Лёгкий отклик при входе в режим курсора.
-    private lazy var cursorFeedback = UIImpactFeedbackGenerator(style: .light)
     /// Голосовой ввод: панель с живым текстом встаёт на место клавиш, строка записи - на место подсказок.
     private lazy var voice = VoiceController(host: self, swipe: swipeService)
     /// Номера запросов вариантов к слову из панели голоса: отрицательные, чтобы не путать с набором.
@@ -44,7 +43,11 @@ final class KeyboardViewController: UIInputViewController {
     }
     /// Ряд цифр над буквами: выключатель на главном экране приложения (файл `settings` в общей папке).
     /// Перечитывается при каждом открытии клавиатуры и по сигналу приложения (UserWordsFiles.settingsChanged).
-    private var numberRow = KeyboardViewController.readNumberRow()
+    private var numberRow = KeyboardViewController.readSettings().numberRow
+    /// Знаки мелко над буквами, долгое нажатие ставит знак: выключатель «Дополнительные символы», там же.
+    private var extraSymbols = KeyboardViewController.readSettings().extraSymbols
+    /// Звук и виброотклик нажатия клавиш: раздел «Звуки и вибрации» приложения, тот же файл `settings`.
+    private let feedback = KeyFeedback()
 
     private var isCompact: Bool { traitCollection.verticalSizeClass == .compact }
 
@@ -77,6 +80,8 @@ final class KeyboardViewController: UIInputViewController {
         suggestionBar.onEmoji = { [weak self] in self?.emoji.open() }
 
         keyboardView.delegate = self
+        keyboardView.onKeyDown = { [weak self] key, repeated in self?.playKeyFeedback(key, repeated: repeated) }
+        keyboardView.onKeyHeld = { [weak self] in self?.feedback.keyHeld() }
         keyboardView.suggestionBar = suggestionBar  // нижнюю полоску строки клавиатура забирает себе ради свайпов
         keyboardView.layoutModel = layout(for: .letters)
         observeSettings()
@@ -112,9 +117,10 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        applyNumberRow()
+        applyKeySettings()
         refreshForContext()
         personal.reload(fullAccess: hasFullAccess)
+        KeyboardSetup.keyboardOpened(fullAccess: hasFullAccess)  // метка для «Как включить» в приложении
         emojiHistory.syncShared()
     }
 
@@ -163,7 +169,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func layout(for page: KeyboardPage) -> KeyboardLayout {
         switch page {
-        case .letters: return .letters(language, numberRow: numberRow)
+        case .letters: return .letters(language, numberRow: numberRow, extraSymbols: extraSymbols)
         case .symbols: return .symbols(language)
         case .moreSymbols: return .symbols(language, more: true)
         }
@@ -226,21 +232,25 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
-    // MARK: - Ряд цифр над буквами
+    // MARK: - Выключатели приложения: ряд цифр и знаки над буквами
 
     /// Открытые клавиатуры этого процесса: сигнал приложения о новых настройках доходит до каждой.
     private static let liveControllers = NSHashTable<KeyboardViewController>.weakObjects()
     private static var settingsObserverAdded = false
 
-    private static func readNumberRow() -> Bool {
-        UserWordsFiles.sharedFolder.map(UserWordsFiles.readSettings)?.numberRow ?? false
+    private static func readSettings() -> UserWordsSettings {
+        UserWordsFiles.sharedFolder.map(UserWordsFiles.readSettings) ?? UserWordsSettings()
     }
 
-    /// Выключатель перечитан: если он изменился, ряд цифр и высота клавиатуры меняются сразу.
-    private func applyNumberRow() {
-        let value = Self.readNumberRow()
-        guard value != numberRow else { return }
-        numberRow = value
+    /// Выключатели перечитаны: если ряд цифр или знаки над буквами изменились, клавиши (и высота клавиатуры)
+    /// меняются сразу.
+    private func applyKeySettings() {
+        let settings = Self.readSettings()
+        // звук и вибрация - без полного доступа iOS их клавиатуре не даёт, поэтому и не просим
+        feedback.apply(settings, allowed: hasFullAccess)
+        guard settings.numberRow != numberRow || settings.extraSymbols != extraSymbols else { return }
+        numberRow = settings.numberRow
+        extraSymbols = settings.extraSymbols
         if keyboardView.layoutModel.page == .letters { keyboardView.layoutModel = layout(for: .letters) }
         view.setNeedsLayout()
     }
@@ -253,7 +263,7 @@ final class KeyboardViewController: UIInputViewController {
         Self.settingsObserverAdded = true
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
             DispatchQueue.main.async {
-                for controller in KeyboardViewController.liveControllers.allObjects { controller.applyNumberRow() }
+                for controller in KeyboardViewController.liveControllers.allObjects { controller.applyKeySettings() }
             }
         }, UserWordsFiles.settingsChanged as CFString, nil, .deliverImmediately)
     }
@@ -408,8 +418,9 @@ extension KeyboardViewController: KeyboardViewDelegate {
 
     func keyboardViewDidBeginCursorMode(_ view: KeyboardView) {
         guard !emoji.isSearching else { return }
-        // без полного доступа отклик не просим: даёт ли его iOS расширению без доступа, проверить на iPhone
-        if hasFullAccess { cursorFeedback.impactOccurred() }
+        // вибрация - по настройке «Виброотклик клавиш» и её силе, как у окошка долгого нажатия;
+        // без полного доступа её нет (KeyFeedback.apply)
+        feedback.keyHeld()
         input.beginCursorMode(lineWidth: max(120, view.bounds.width - CursorMover.fieldInset))
     }
 
@@ -523,7 +534,7 @@ extension KeyboardViewController: VoiceHost {
     }
 
     func voiceHaptic() {
-        if hasFullAccess { cursorFeedback.impactOccurred() }
+        feedback.keyHeld()  // по настройке «Виброотклик клавиш», как режим курсора
     }
 }
 
@@ -571,5 +582,21 @@ extension KeyboardViewController: EmojiHost {
             return false
         }
         return true
+    }
+}
+
+// MARK: - Звук и виброотклик
+
+extension KeyboardViewController {
+    /// Палец коснулся клавиши (repeated - повтор «стереть» по удержанию): звук и вибрация, если они включены
+    /// в приложении. Звук - как у клавиатуры iOS: свой у букв и знаков, у «стереть» и у служебных клавиш.
+    fileprivate func playKeyFeedback(_ key: Key, repeated: Bool) {
+        let sound: KeyFeedback.Sound
+        switch key.action {
+        case .letter, .symbol: sound = .input
+        case .backspace: sound = .delete
+        default: sound = .modifier
+        }
+        feedback.keyDown(sound, repeated: repeated)
     }
 }

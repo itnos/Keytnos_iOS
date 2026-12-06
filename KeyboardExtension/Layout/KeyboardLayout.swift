@@ -44,6 +44,16 @@ enum KeyboardLanguage: String, CaseIterable {
         KeyAlternatesTable.table[rawValue] ?? [:]
     }
 
+    /// Знаки над буквами (выключатель «Дополнительные символы»): по строке на буквенный ряд, по знаку на букву
+    /// слева направо. Русская - цифры, частые знаки, валюты и кавычки-ёлочки; английская - те же знаки
+    /// на тех же местах, сколько клавиш в ряду.
+    fileprivate var extraSymbolRows: [[String]] {
+        let rows = [["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "~"],
+                    ["-", "/", ":", ";", "(", ")", "₽", "&", "@", "\"", "="],
+                    ["$", "€", ".", ",", "?", "!", "'", "«", "»"]]
+        return zip(rows, letterRows.rows).map { symbols, letters in Array(symbols.prefix(letters.count)) }
+    }
+
     /// Следующий язык при свайпе по пробелу (direction: 1 - вправо, -1 - влево).
     func switched(_ direction: Int) -> KeyboardLanguage {
         let all = Self.allCases
@@ -94,10 +104,21 @@ struct Key {
     /// Буквы и знаки по долгому нажатию: [ё, е] на «е», [a, à, á, …] на «a», [; / ( ) # … ! ?] на точке.
     /// В свайпе ё и ъ заменяют «е» и «ь».
     var alternatives: KeyAlternatives?
+    /// Знак мелко над буквой (выключатель «Дополнительные символы»): первый в ряду долгого нажатия и выбран сразу.
+    var hint: String?
 
     var letter: String? {
         if case .letter(let s) = action { return s }
         return nil
+    }
+
+    /// Та же клавиша со знаком над буквой: долгое нажатие открывает [знак, прежние буквы] с выбранным знаком
+    /// ([5, ё, е] на «е», [1] на «й»).
+    func withHint(_ hint: String) -> Key {
+        var key = self
+        key.hint = hint
+        key.alternatives = KeyAlternatives(options: [hint] + (alternatives?.options ?? []), selected: 0)
+        return key
     }
 }
 
@@ -127,16 +148,25 @@ struct KeyboardLayout {
         }
     }
 
-    /// Буквы; numberRow - ряд цифр 1-0 над ними (выключатель «Ряд цифр над буквами» в приложении).
-    static func letters(_ language: KeyboardLanguage, numberRow: Bool = false) -> KeyboardLayout {
+    /// Буквы; numberRow - ряд цифр 1-0 над ними (выключатель «Ряд цифр над буквами» в приложении),
+    /// extraSymbols - знаки мелко над буквами, долгое нажатие ставит знак (выключатель «Дополнительные символы»).
+    static func letters(_ language: KeyboardLanguage, numberRow: Bool = false, extraSymbols: Bool = false) -> KeyboardLayout {
         let (letterRows, units, functionWidth) = language.letterRows
         let alternates = language.alternates
-        func letterRow(_ letters: String) -> [Key] {
-            letters.map { Key(action: .letter(String($0)), width: 1, alternatives: alternates[String($0)]) }
+        let hints = extraSymbols ? language.extraSymbolRows : []
+        func letterRow(_ row: Int) -> [Key] {
+            letterRows[row].enumerated().map { i, character in
+                let letter = String(character)
+                let key = Key(action: .letter(letter), width: 1, alternatives: alternates[letter])
+                guard hints.indices.contains(row), hints[row].indices.contains(i) else { return key }
+                // с рядом цифр над буквами верхний ряд букв без знаков: цифры и так в ряду сверху
+                if numberRow, row == 0 { return key }
+                return key.withHint(hints[row][i])
+            }
         }
-        let third = [Key(action: .shift, width: functionWidth)] + letterRow(letterRows[2])
+        let third = [Key(action: .shift, width: functionWidth)] + letterRow(2)
             + [Key(action: .backspace, width: functionWidth)]
-        let rows = [letterRow(letterRows[0]), letterRow(letterRows[1]), third,
+        let rows = [letterRow(0), letterRow(1), third,
                     bottomRow(page: .letters, units: units)]
         guard numberRow else { return KeyboardLayout(page: .letters, language: language, rowUnits: units, rows: rows) }
         // ряд цифр во всю ширину букв, по десять клавиш, без долгого нажатия. Свайп его не видит:
