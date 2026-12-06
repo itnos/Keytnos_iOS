@@ -26,6 +26,7 @@ protocol VoiceHost: AnyObject {
 /// «Готово» и отпущенный палец ждут конца слова (до секунды). Готовая фраза сразу встаёт в поле, туда, где курсор;
 /// слова в панели можно заменить вариантом или стереть, крестик стирает надиктованное (5 с можно вернуть).
 /// Движок tinyasr качается при первом включении, запись при этом уже идёт и потом догоняется.
+/// Пока голос открыт (от начала записи до возврата клавиш), экран сам не гаснет: ScreenAwake.
 final class VoiceController: NSObject {
     enum Phase { case idle, recording, tail, paused, keys, finishing }
 
@@ -35,6 +36,7 @@ final class VoiceController: NSObject {
     private var downloader: VoiceModelDownloader?
     private let panel = VoicePanelView()
     private let strip = VoiceStripView()
+    private let screenAwake = ScreenAwake()
     private weak var bar: UIView?
     private weak var rootView: UIView?
     private var displayLink: CADisplayLink?
@@ -111,6 +113,7 @@ final class VoiceController: NSObject {
     func install(in root: UIView, bar: UIView, keys: UIView) {
         rootView = root
         self.bar = bar
+        screenAwake.attach(to: root)
         for view in [panel, strip] as [UIView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             view.isHidden = true
@@ -205,6 +208,7 @@ final class VoiceController: NSObject {
     /// Клавиатура уходит: запись заканчивается (последние слова ещё встанут в поле), микрофон и движок освобождаются.
     func keyboardWillDisappear() {
         if phase != .idle { finishNow() }
+        screenAwake.release()  // и если панель ещё ждёт загрузку движка
         downloader?.cancel()
         capture?.tearDown()
         capture = nil
@@ -244,6 +248,7 @@ final class VoiceController: NSObject {
         startCapture()
         panel.wave.reset()  // новая запись начинается с ровной строки точек
         showUI(true)
+        screenAwake.hold()
         startDisplayLink()
         updateStripMode()
         render()
@@ -374,6 +379,7 @@ final class VoiceController: NSObject {
         undoTimer?.invalidate()
         undo = nil
         showUI(false)
+        screenAwake.release()
         host?.voiceDidEditText()
     }
 
